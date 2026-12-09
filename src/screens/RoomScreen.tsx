@@ -42,7 +42,7 @@ import {
   parseYouTubeId,
   sourceLabel,
 } from '../lib/utils';
-import { Avatar, Badge, Btn, IconButton, PressScale, Segmented } from '../components/ui';
+import { Avatar, Badge, Btn, FadeInSection, IconButton, PressScale, Segmented } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import { ReactionsLayer, ReactionBurst } from '../components/ReactionsLayer';
 import { ChatPanel } from '../components/ChatPanel';
@@ -591,6 +591,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
       <View style={styles.body}>
         {/* player */}
+        <FadeInSection delay={30}>
         <View style={[styles.playerCard, { height: playerH + 0, width: playerW }, shadow()]}>
           {isYT && ytId ? (
             <YoutubeIframe
@@ -732,8 +733,10 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             </Pressable>
           ) : null}
         </View>
+        </FadeInSection>
 
         {/* controls */}
+        <FadeInSection delay={90}>
         <View style={[styles.controls, shadow(0.3)]}>
           <View style={styles.controlRow}>
             <IconButton icon="play-back" onPress={() => skip(-10)} disabled={!isHost || !source} />
@@ -775,8 +778,10 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             </Text>
           </View>
         </View>
+        </FadeInSection>
 
         {/* bottom panel */}
+        <FadeInSection delay={150} style={{ flex: 1 }}>
         <View style={styles.bottomPanel}>
           <Segmented
             value={panel}
@@ -799,6 +804,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             )}
           </View>
         </View>
+        </FadeInSection>
       </View>
 
       {/* invite modal */}

@@ -18,6 +18,7 @@ import {
   Badge,
   Btn,
   Card,
+  FadeInSection,
   IconButton,
   Input,
   PressScale,
@@ -148,6 +149,7 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
             <View style={{ width: 40 }} />
           </View>
 
+          <FadeInSection delay={40}>
           <Segmented
             value={tab}
             onChange={(t) => setTab(t)}
@@ -157,7 +159,9 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
               { key: 'instant', label: 'Instant', icon: 'sparkles-outline' },
             ]}
           />
+          </FadeInSection>
 
+          <FadeInSection delay={100}>
           {tab !== 'instant' ? (
             <Card style={{ gap: 12 }}>
               <View style={styles.rowSpread}>
@@ -247,7 +251,9 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
               })}
             </Card>
           )}
+          </FadeInSection>
 
+          <FadeInSection delay={160}>
           <Card style={{ gap: 12 }}>
             <Text style={T.h3}>Room details</Text>
             <Input
@@ -293,9 +299,11 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
               </PressScale>
             </View>
           </Card>
+          </FadeInSection>
 
           {error ? <Badge text={error} tone="red" /> : null}
 
+          <FadeInSection delay={220}>
           <View style={styles.startWrap}>
             <Btn
               label={starting ? 'Opening room…' : `Start room · ${resolvedTitle.slice(0, 22)}`}
@@ -307,6 +315,7 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
             />
             {starting ? <Spinner size="small" /> : null}
           </View>
+          </FadeInSection>
           <Text style={[T.tiny, { textAlign: 'center', letterSpacing: 1 }]}>
             {sourceLabel({ type: tab === 'instant' ? 'url' : (tab as SourceType), src: '', title: '' })} · ROOM {code}
           </Text>

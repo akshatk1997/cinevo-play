@@ -6,7 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import { C, T } from '../theme';
 import { StackScreenProps } from '../lib/nav';
 import { useSettings } from '../lib/settings';
-import { Badge, Btn, Card, IconButton, Input, PressScale } from '../components/ui';
+import { Badge, Btn, Card, FadeInSection, IconButton, Input, PressScale } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import { parseInviteUrl } from '../lib/utils';
 
@@ -70,6 +70,7 @@ export function JoinRoomScreen({ navigation, route }: Props): React.JSX.Element 
             <View style={{ width: 40 }} />
           </View>
 
+          <FadeInSection delay={50}>
           <Card style={{ gap: 14, paddingVertical: 22 }}>
             <View style={{ alignItems: 'center', gap: 6 }}>
               <Ionicons name="ticket-outline" size={22} color={C.amber} />
@@ -113,8 +114,10 @@ export function JoinRoomScreen({ navigation, route }: Props): React.JSX.Element 
               </View>
             </PressScale>
           </Card>
+          </FadeInSection>
 
           {recents.length > 0 ? (
+            <FadeInSection delay={120}>
             <Card style={{ gap: 10 }}>
               <Text style={T.h3}>Your recent rooms</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -127,8 +130,10 @@ export function JoinRoomScreen({ navigation, route }: Props): React.JSX.Element 
                 ))}
               </View>
             </Card>
+            </FadeInSection>
           ) : null}
 
+          <FadeInSection delay={180}>
           <Card style={{ gap: 8 }}>
             <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
               <Ionicons name="information-circle-outline" size={18} color={C.violet} />
@@ -139,6 +144,7 @@ export function JoinRoomScreen({ navigation, route }: Props): React.JSX.Element 
               second as everyone else is guaranteed by the room.
             </Text>
           </Card>
+          </FadeInSection>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, T } from '../theme';
 import { TabScreenProps } from '../lib/nav';
 import { useSettings } from '../lib/settings';
-import { Badge, Btn, Card, EmptyState, IconButton, PressScale } from '../components/ui';
+import { Badge, Btn, Card, EmptyState, FadeInSection, IconButton, PressScale } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import { RecentRoom } from '../lib/types';
 import { sourceLabel, whenAgo } from '../lib/utils';
@@ -23,7 +23,8 @@ export function ActivityScreen({ navigation }: Props): React.JSX.Element {
     ]);
   };
 
-  const render = ({ item }: { item: RecentRoom }): React.JSX.Element => (
+  const render = ({ item, index }: { item: RecentRoom; index: number }): React.JSX.Element => (
+    <FadeInSection delay={Math.min(index * 60, 300)}>
     <Card style={styles.row}>
       <View style={styles.iconWrap}>
         <Ionicons
@@ -55,6 +56,7 @@ export function ActivityScreen({ navigation }: Props): React.JSX.Element {
         <IconButton icon="trash-outline" size={16} onPress={() => removeRecent(item.code)} style={{ width: 34, height: 34 }} />
       </View>
     </Card>
+    </FadeInSection>
   );
 
   return (

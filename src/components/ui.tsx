@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -9,7 +9,13 @@ import {
   StyleProp,
   ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, shadow, glowShadow } from '../theme';
 
@@ -39,6 +45,35 @@ export function PressScale({
       </Pressable>
     </Animated.View>
   );
+}
+
+/* ---------------- Staggered Fade-In Section ---------------- */
+export function FadeInSection({
+  children,
+  delay = 0,
+  offset = 14,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  offset?: number;
+  style?: StyleProp<ViewStyle>;
+}): React.JSX.Element {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(offset);
+
+  useEffect(() => {
+    const easing = Easing.out(Easing.cubic);
+    opacity.value = withDelay(delay, withTiming(1, { duration: 380, easing }));
+    translateY.value = withDelay(delay, withTiming(0, { duration: 380, easing }));
+  }, [delay, offset, opacity, translateY]);
+
+  const anim = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  return <Animated.View style={[anim, style]}>{children}</Animated.View>;
 }
 
 /* ---------------- Button ---------------- */

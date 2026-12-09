@@ -14,7 +14,7 @@ import * as Clipboard from 'expo-clipboard';
 import { C, AVATAR_COLORS, R, T } from '../theme';
 import { TabScreenProps } from '../lib/nav';
 import { useSettings } from '../lib/settings';
-import { Avatar, Badge, Btn, Card, IconButton, Input, PressScale, SectionTitle } from '../components/ui';
+import { Avatar, Badge, Btn, Card, FadeInSection, IconButton, Input, PressScale, SectionTitle } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import {
   clearDriveTokens,
@@ -154,6 +154,7 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
         </View>
 
         {/* identity */}
+        <FadeInSection delay={40}>
         <Card style={{ gap: 14 }}>
           <View style={styles.idRow}>
             <Avatar name={profile.name || 'You'} color={profile.color} size={54} ring />
@@ -189,9 +190,10 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
           </View>
           <Btn label="Save profile" icon="checkmark" variant="soft" onPress={saveName} />
         </Card>
+        </FadeInSection>
 
         {/* Google Drive access */}
-        <View>
+        <FadeInSection delay={100}>
           <SectionTitle
             title="Google Drive access"
             sub="Only the host needs this — to stream private Drive files for the room. YouTube never needs sign-in."
@@ -269,10 +271,10 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
               </View>
             ) : null}
           </Card>
-        </View>
+        </FadeInSection>
 
         {/* realtime server */}
-        <View>
+        <FadeInSection delay={160}>
           <SectionTitle
             title="Realtime server"
             sub="Rooms sync over MQTT over secure WebSocket. The default public broker is free; you can point the app at your own EMQX or Mosquitto instance."
@@ -294,13 +296,14 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
               </View>
             </View>
           </Card>
-        </View>
+        </FadeInSection>
 
         {/* about */}
+        <FadeInSection delay={220}>
         <Card style={{ gap: 10 }}>
           <View style={styles.rowSpread}>
             <Text style={T.h3}>About Cinevo</Text>
-            <Badge text="v1.0" tone="violet" />
+            <Badge text="v1.0.1" tone="violet" />
           </View>
           <Text style={T.small}>
             A cross-platform watch-party app — one codebase for iOS, Android and web. Playback syncs
@@ -315,6 +318,7 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
             <Badge text="expo-video" tone="violet" />
           </View>
         </Card>
+        </FadeInSection>
       </ScrollView>
     </View>
   );

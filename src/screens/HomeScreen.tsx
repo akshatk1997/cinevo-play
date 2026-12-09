@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, shadow, glowShadow, T } from '../theme';
 import { TabScreenProps } from '../lib/nav';
 import { useSettings } from '../lib/settings';
-import { Avatar, Btn, Card, Chip, PressScale } from '../components/ui';
+import { Avatar, Btn, Card, Chip, FadeInSection, PressScale } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import { sourceLabel, whenAgo } from '../lib/utils';
 import { SourceType } from '../lib/types';
@@ -48,6 +48,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}
+        <FadeInSection delay={0}>
         <View style={styles.headerRow}>
           <View style={styles.logoRow}>
             <LinearGradient colors={[C.amberLight, C.amberDeep]} style={styles.logo}>
@@ -62,8 +63,10 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
             <Avatar name={profile.name || 'You'} color={profile.color} size={38} />
           </PressScale>
         </View>
+        </FadeInSection>
 
         {/* Hero */}
+        <FadeInSection delay={60}>
         <View style={[styles.hero, shadow()]}>
           <LinearGradient
             colors={['#251C0F', '#12121C', '#0C0C15']}
@@ -101,17 +104,20 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
             </View>
           </View>
         </View>
+        </FadeInSection>
 
         {/* Quick chips */}
+        <FadeInSection delay={120}>
         <View style={styles.chipsRow}>
           <Chip label="YouTube" icon="logo-youtube" color="#FF6D6D" onPress={() => navigation.navigate('CreateRoom', { tab: 'youtube' })} />
           <Chip label="Google Drive" icon="cloud-outline" color="#7FC7FF" onPress={() => navigation.navigate('CreateRoom', { tab: 'drive' })} />
           <Chip label="Instant classics" icon="sparkles-outline" color={C.amber} onPress={() => navigation.navigate('CreateRoom', { tab: 'instant' })} />
         </View>
+        </FadeInSection>
 
         {/* Recent rooms */}
         {recents.length > 0 ? (
-          <View style={{ marginTop: 28 }}>
+          <FadeInSection delay={180} style={{ marginTop: 28 }}>
             <View style={styles.sectionRow}>
               <Text style={T.h2}>Jump back in</Text>
               <PressScale onPress={() => navigation.navigate('Activity')}>
@@ -144,15 +150,16 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                 </PressScale>
               ))}
             </ScrollView>
-          </View>
+          </FadeInSection>
         ) : null}
 
         {/* How it works */}
-        <View style={{ marginTop: 28 }}>
+        <FadeInSection delay={220} style={{ marginTop: 28 }}>
           <Text style={T.h2}>How it works</Text>
           <View style={{ marginTop: 12, gap: 12 }}>
             {STEPS.map((s, i) => (
-              <Card key={s.title} style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start' }}>
+              <FadeInSection key={s.title} delay={250 + i * 60}>
+              <Card style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start' }}>
                 <View style={styles.stepNumWrap}>
                   <Ionicons name={s.icon} size={17} color={C.amber} />
                 </View>
@@ -163,11 +170,13 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                   <Text style={T.small}>{s.body}</Text>
                 </View>
               </Card>
+              </FadeInSection>
             ))}
           </View>
-        </View>
+        </FadeInSection>
 
         {/* Free & open footer */}
+        <FadeInSection delay={420}>
         <View style={styles.footer}>
           <Ionicons name="cube-outline" size={13} color={C.faint} />
           <Text style={styles.footerText}>
@@ -175,6 +184,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
             accounts required to watch.
           </Text>
         </View>
+        </FadeInSection>
       </ScrollView>
     </View>
   );
