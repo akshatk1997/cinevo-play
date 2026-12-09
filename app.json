@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cinevo",
     "slug": "agon-preview",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "scheme": "cinevo",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "app.cinevo.mobile",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#060609",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -60,8 +60,16 @@
           "android": {
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
-            "buildArchs": ["arm64-v8a"]
+            "buildArchs": [
+              "arm64-v8a"
+            ]
           }
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "Allow Cinevo to access your microphone for live room voice chat."
         }
       ]
     ]

@@ -303,7 +303,7 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
         <Card style={{ gap: 10 }}>
           <View style={styles.rowSpread}>
             <Text style={T.h3}>About Cinevo</Text>
-            <Badge text="v1.0.1" tone="violet" />
+            <Badge text="v1.0.2" tone="violet" />
           </View>
           <Text style={T.small}>
             A cross-platform watch-party app — one codebase for iOS, Android and web. Playback syncs

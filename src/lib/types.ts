@@ -45,13 +45,35 @@ export interface RoomParams {
 
 export type ChannelStatus = 'idle' | 'connecting' | 'online' | 'offline';
 
+export interface VoicePeerState {
+  joined: boolean;
+  muted: boolean;
+  speaking: boolean;
+  connected: boolean;
+}
+
+export interface RtcIceCandidateInit {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+}
+
 export type WireMsg = (
   | { t: 'hello'; from: string; name: string; color: string }
   | { t: 'presence'; from: string; name: string; color: string; isHost: boolean }
   | { t: 'state'; from: string; playing: boolean; pos: number; ts: number; src: MediaSource | null }
-  | { t: 'action'; from: string; kind: 'play' | 'pause' | 'seek'; pos: number }
+  | { t: 'action'; from: string; kind: 'play' | 'pause' | 'seek'; pos: number; ts?: number }
   | { t: 'chat'; from: string; id: string; name: string; color: string; text: string; at: number }
   | { t: 'react'; from: string; emoji: string }
+  | { t: 'voice-state'; from: string; joined: boolean; muted: boolean }
+  | {
+      t: 'rtc';
+      from: string;
+      to: string;
+      kind: 'offer' | 'answer' | 'ice' | 'bye';
+      sdp?: string;
+      candidate?: RtcIceCandidateInit;
+    }
   | { t: 'bye'; from: string }
 ) & { pin?: string };
 

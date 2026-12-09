@@ -20,7 +20,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
-import YoutubeIframe, { YoutubeIframeRef, PLAYER_STATES } from 'react-native-youtube-iframe';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import Animated, {
   Easing,
@@ -34,7 +33,9 @@ import { C, R, shadow, glowShadow, T } from '../theme';
 import { StackScreenProps } from '../lib/nav';
 import { useSettings } from '../lib/settings';
 import { RoomChannel } from '../lib/realtime';
-import { ChannelStatus, ChatMsg, MediaSource, Participant, WireMsg } from '../lib/types';
+import { createVoiceController } from '../lib/voice';
+import { VoiceController, VoiceStateSnapshot } from '../lib/voice.types';
+import { ChannelStatus, ChatMsg, MediaSource, Participant, VoicePeerState, WireMsg } from '../lib/types';
 import {
   fmtTime,
   inviteUrl,
@@ -46,6 +47,7 @@ import { Avatar, Badge, Btn, FadeInSection, IconButton, PressScale, Segmented } 
 import { Backdrop } from '../components/Backdrop';
 import { ReactionsLayer, ReactionBurst } from '../components/ReactionsLayer';
 import { ChatPanel } from '../components/ChatPanel';
+import { YouTubePlayer, YouTubePlayerRef, YTState } from '../components/YouTubePlayer';
 
 type Props = StackScreenProps<'Room'>;
 type Panel = 'chat' | 'people';
@@ -97,7 +99,21 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [tapDone, setTapDone] = useState(false);
+  const [autoplayMuted, setAutoplayMuted] = useState(false);
+  const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>({
+    joined: false,
+    joining: false,
+    muted: false,
+    deafened: false,
+    localSpeaking: false,
+    error: null,
+    peers: {},
+  });
 
+  const tapDoneRef = useRef(tapDone);
+  useEffect(() => {
+    tapDoneRef.current = tapDone;
+  }, [tapDone]);
   const playingRef = useRef(playing);
   useEffect(() => {
     playingRef.current = playing;
@@ -110,9 +126,15 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   }, [source]);
   const gotStateRef = useRef(isHost);
   const lastHostStateRef = useRef<{ playing: boolean; pos: number; ts: number } | null>(null);
+  const ytActualStateRef = useRef<YTState>('unstarted');
+  const lastHostCmdAtRef = useRef(0);
 
   const isYT = source?.type === 'youtube';
   const ytId = isYT && source ? parseYouTubeId(source.src) ?? source.src : null;
+
+  /* ---------------- media players ---------------- */
+  const ytRef = useRef<YouTubePlayerRef | null>(null);
+  const voiceRef = useRef<VoiceController | null>(null);
 
   /* ---------------- roster helpers ---------------- */
   const rebuildParticipants = useCallback(() => {
@@ -127,6 +149,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     const list = [...rosterRef.current.values()].filter((p) => now - p.last < PRUNE_MS);
     list.sort((a, b) => (a.isHost === b.isHost ? a.id.localeCompare(b.id) : a.isHost ? -1 : 1));
     setParticipants(list);
+    voiceRef.current?.syncParticipants(list.map((p) => p.id));
   }, [isHost, me]);
 
   const pushBurst = useCallback((emoji: string) => {
@@ -134,8 +157,23 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     haptic();
   }, []);
 
-  /* ---------------- media players ---------------- */
-  const ytRef = useRef<YoutubeIframeRef | null>(null);
+  const playExpoVideoSafe = useCallback((p: ReturnType<typeof useVideoPlayer>) => {
+    try {
+      if (Platform.OS === 'web' && !isHost && !tapDoneRef.current) {
+        p.muted = true;
+        setAutoplayMuted(true);
+      }
+      p.play();
+    } catch {
+      try {
+        p.muted = true;
+        setAutoplayMuted(true);
+        p.play();
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [isHost]);
 
   const initialVideoUri =
     initialSource && initialSource.type !== 'youtube' ? { uri: initialSource.src } : null;
@@ -155,6 +193,15 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           setDuration(d);
         }
       }),
+      player.addListener('playingChange', (e: { isPlaying: boolean }) => {
+        if (isHost && sourceRef.current?.type !== 'youtube') {
+          if (Date.now() - lastHostCmdAtRef.current < 500) return;
+          if (playingRef.current !== e.isPlaying) {
+            playingRef.current = e.isPlaying;
+            setPlaying(e.isPlaying);
+          }
+        }
+      }),
       player.addListener('statusChange', (e: { status: string; error?: unknown }) => {
         if (e.status === 'readyToPlay') {
           setReady(true);
@@ -164,6 +211,16 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             durationRef.current = d;
             setDuration(d);
           }
+          if (!isHost && lastHostStateRef.current) {
+            const st = lastHostStateRef.current;
+            const target = st.playing ? st.pos + Math.max(0, (Date.now() - st.ts) / 1000) : st.pos;
+            player.currentTime = target;
+            if (st.playing) {
+              playExpoVideoSafe(player);
+            } else if (player.playing) {
+              player.pause();
+            }
+          }
         } else if (e.status === 'error') {
           setVideoError(true);
           setReady(false);
@@ -171,7 +228,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       }),
     ];
     return () => subs.forEach((s) => s.remove());
-  }, [player]);
+  }, [isHost, playExpoVideoSafe, player]);
 
   // Load (or reload) the video source when the host changes it
   useEffect(() => {
@@ -229,9 +286,17 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     return playerRef.current?.currentTime ?? positionRef.current;
   }, [isYT]);
 
-  /* ---------------- channel ---------------- */
+  /* ---------------- channel & voice ---------------- */
   if (!channelRef.current) channelRef.current = new RoomChannel();
   const channel = channelRef.current;
+  if (!voiceRef.current) {
+    voiceRef.current = createVoiceController(
+      me,
+      (msg) => channel.publish(msg),
+      (snap) => setVoiceState(snap)
+    );
+  }
+  const voice = voiceRef.current;
 
   const publishState = useCallback(async () => {
     const src = sourceRef.current;
@@ -249,6 +314,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const leave = useCallback(
     (skipConfirm = false) => {
       const doLeave = () => {
+        voice.leave();
         if (isHost) channel.publish({ t: 'bye', from: me });
         setTimeout(() => navigation.goBack(), 220);
       };
@@ -258,40 +324,52 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         { text: 'Leave', style: 'destructive', onPress: doLeave },
       ]);
     },
-    [channel, isHost, me, navigation]
+    [channel, isHost, me, navigation, voice]
   );
 
   /* guest-side sync application */
   const applyGuestState = useCallback(
     (msgPlaying: boolean, pos: number, ts: number, src: MediaSource | null, hard: boolean) => {
       lastHostStateRef.current = { playing: msgPlaying, pos, ts };
+      const nextSrc = src ?? sourceRef.current;
       if (src && src.src !== sourceRef.current?.src) {
         setSource(src);
         setReady(false);
       }
       setWaitingForHost(false);
       const target = msgPlaying ? pos + Math.max(0, (Date.now() - ts) / 1000) : pos;
+      const prevPlaying = playingRef.current;
+      playingRef.current = msgPlaying;
       setPlaying(msgPlaying);
-      if (src?.type === 'youtube') {
+
+      if (nextSrc?.type === 'youtube') {
         const ref = ytRef.current;
         if (ref) {
-          if (hard) ref.seekTo(target, true);
-          else {
+          if (msgPlaying && (prevPlaying !== true || ytActualStateRef.current !== 'playing' || hard)) {
+            ref.playVideo();
+          } else if (!msgPlaying && (prevPlaying !== false || ytActualStateRef.current === 'playing' || ytActualStateRef.current === 'buffering' || hard)) {
+            ref.pauseVideo();
+          }
+          if (hard) {
+            ref.seekTo(target, true);
+          } else {
             void ref.getCurrentTime().then((cur) => {
-              if (Math.abs(cur - target) > SYNC_DRIFT) ref.seekTo(target, true);
+              const tol = msgPlaying ? SYNC_DRIFT : 0.75;
+              if (Math.abs(cur - target) > tol) ref.seekTo(target, true);
             }).catch(() => {});
           }
         }
       } else {
         const p = playerRef.current;
         if (p) {
-          if (hard || Math.abs(p.currentTime - target) > SYNC_DRIFT) p.currentTime = target;
-          if (msgPlaying && !p.playing) p.play();
+          const tol = msgPlaying ? SYNC_DRIFT : 0.75;
+          if (hard || Math.abs(p.currentTime - target) > tol) p.currentTime = target;
+          if (msgPlaying && !p.playing) playExpoVideoSafe(p);
           if (!msgPlaying && p.playing) p.pause();
         }
       }
     },
-    []
+    [playExpoVideoSafe]
   );
 
   const handleMessage = useCallback(
@@ -302,6 +380,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             hostConflict();
             return;
           }
+          const wasPresent = rosterRef.current.has(m.from);
           rosterRef.current.set(m.from, {
             id: m.from,
             name: m.name,
@@ -310,10 +389,14 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             last: Date.now(),
           });
           rebuildParticipants();
+          if (!wasPresent) {
+            voice.broadcastStateIfJoined();
+          }
           break;
         }
         case 'hello': {
           if (isHost) void publishState();
+          voice.broadcastStateIfJoined();
           break;
         }
         case 'state': {
@@ -326,19 +409,26 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           if (isHost) return;
           gotStateRef.current = true;
           setWaitingForHost(false);
+          const msgTs = m.ts ?? Date.now();
           if (m.kind === 'seek') {
-            lastHostStateRef.current = { playing: playingRef.current, pos: m.pos, ts: Date.now() };
-            positionRef.current = m.pos;
-            setPosition(m.pos);
+            const target = playingRef.current ? m.pos + Math.max(0, (Date.now() - msgTs) / 1000) : m.pos;
+            lastHostStateRef.current = { playing: playingRef.current, pos: m.pos, ts: msgTs };
+            positionRef.current = target;
+            setPosition(target);
             if (sourceRef.current?.type === 'youtube') {
-              ytRef.current?.seekTo(m.pos, true);
+              ytRef.current?.seekTo(target, true);
             } else if (playerRef.current) {
-              playerRef.current.currentTime = m.pos;
+              playerRef.current.currentTime = target;
             }
             break;
           }
           const play = m.kind === 'play';
-          applyGuestState(play, m.pos, Date.now(), null, m.kind === 'pause');
+          applyGuestState(play, m.pos, msgTs, null, true);
+          break;
+        }
+        case 'voice-state':
+        case 'rtc': {
+          voice.handleSignal(m);
           break;
         }
         case 'chat': {
@@ -354,6 +444,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
         case 'bye': {
           if (!isHost) {
+            voice.leave();
             Alert.alert('Watch party ended', 'The host closed the room.', [
               { text: 'OK', onPress: () => navigation.goBack() },
             ]);
@@ -362,8 +453,14 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }
     },
-    [applyGuestState, hostConflict, isHost, me, navigation, publishState, pushBurst, rebuildParticipants]
+    [applyGuestState, hostConflict, isHost, navigation, publishState, pushBurst, rebuildParticipants, voice]
   );
+
+  // handlers can change identity (closures) — keep the live one in a ref
+  const handlersRef = useRef({ handleMessage });
+  useEffect(() => {
+    handlersRef.current.handleMessage = handleMessage;
+  });
 
   useEffect(() => {
     channel.connect({
@@ -372,32 +469,40 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       me,
       pin,
       handlers: {
-        onMessage: handleMessage,
+        onMessage: (m) => handlersRef.current.handleMessage(m),
         onStatus: setStatus,
       },
     });
     return () => {
+      voice.destroy();
       channel.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, pin, settings.broker]);
 
-  // handlers can change identity (closures) — keep the live one in a ref
-  const handlersRef = useRef({ handleMessage });
+  /* immediate handshake when MQTT subscription comes online */
   useEffect(() => {
-    handlersRef.current.handleMessage = handleMessage;
-  });
-  // re-wire once after mount so the latest closure is always called
-  useEffect(() => {
-    const live = channel as unknown as {
-      handlers: { onMessage: (m: WireMsg) => void; onStatus: (s: ChannelStatus) => void } | null;
-    };
-    live.handlers = {
-      onMessage: (m) => handlersRef.current.handleMessage(m),
-      onStatus: setStatus,
-    };
+    if (status !== 'online') return;
+    channel.publish({
+      t: 'presence',
+      from: me,
+      name: profileRef.current.name || 'You',
+      color: profileRef.current.color,
+      isHost,
+    });
+    if (isHost) {
+      if (sourceRef.current) void publishState();
+    } else {
+      channel.publish({
+        t: 'hello',
+        from: me,
+        name: profileRef.current.name || 'You',
+        color: profileRef.current.color,
+      });
+    }
+    voice.broadcastStateIfJoined();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [status]);
 
   /* presence + hello */
   useEffect(() => {
@@ -413,17 +518,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       if (!isHost && !gotStateRef.current) {
         channel.publish({ t: 'hello', from: me, name: profileRef.current.name || 'You', color: profileRef.current.color });
       }
+      voice.broadcastStateIfJoined();
     }, PRESENCE_MS);
-    channel.publish({
-      t: 'presence',
-      from: me,
-      name: profileRef.current.name || 'You',
-      color: profileRef.current.color,
-      isHost,
-    });
-    if (!isHost) {
-      channel.publish({ t: 'hello', from: me, name: profileRef.current.name || 'You', color: profileRef.current.color });
-    }
     const prune = setInterval(() => {
       const now = Date.now();
       let changed = false;
@@ -470,20 +566,27 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     if (!isHost || !source) return;
     const pos = await getPos();
     const next = !playingRef.current;
+    lastHostCmdAtRef.current = Date.now();
     playingRef.current = next;
     setPlaying(next);
     haptic();
-    if (source.type !== 'youtube') {
+    if (source.type === 'youtube') {
+      if (next) ytRef.current?.playVideo();
+      else ytRef.current?.pauseVideo();
+    } else {
       const p = playerRef.current;
       if (p) next ? p.play() : p.pause();
     }
-    channel.publish({ t: 'action', from: me, kind: next ? 'play' : 'pause', pos });
+    const now = Date.now();
+    channel.publish({ t: 'action', from: me, kind: next ? 'play' : 'pause', pos, ts: now });
+    channel.publish({ t: 'state', from: me, playing: next, pos, ts: now, src: source });
   }, [channel, getPos, isHost, me, source]);
 
   const hostSeek = useCallback(
     (v: number) => {
       if (!isHost || !source) return;
       const clamped = Math.max(0, Math.min(v, durationRef.current || v));
+      lastHostCmdAtRef.current = Date.now();
       if (source.type === 'youtube') {
         ytRef.current?.seekTo(clamped, true);
       } else if (playerRef.current) {
@@ -492,7 +595,9 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       positionRef.current = clamped;
       setPosition(clamped);
       haptic();
-      channel.publish({ t: 'action', from: me, kind: 'seek', pos: clamped });
+      const now = Date.now();
+      channel.publish({ t: 'action', from: me, kind: 'seek', pos: clamped, ts: now });
+      channel.publish({ t: 'state', from: me, playing: playingRef.current, pos: clamped, ts: now, src: source });
     },
     [channel, isHost, me, source]
   );
@@ -555,12 +660,13 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
   /* ---------------- derived UI ---------------- */
   const playerW = width - 32;
-  const playerH = Math.min(Math.round((playerW * 9) / 16), 250);
+  const playerH = Math.min(Math.round((playerW * 9) / 16), 220);
   const hostOnline = participants.some((p) => p.isHost && p.id !== me);
-  const myParticipant = participants.find((p) => p.id === me);
   const showWaiting = !isHost && (!source || waitingForHost);
-  const showTapHint = Platform.OS === 'web' && !isHost && playing && !tapDone && !!source;
+  const showTapHint = Platform.OS === 'web' && !isHost && (autoplayMuted || (playing && !tapDone)) && !!source;
   const sliderMax = duration > 0 ? duration : Math.max(position, 1);
+  const voicePeerCount =
+    Object.values(voiceState.peers).filter((v) => v.joined).length + (voiceState.joined ? 1 : 0);
 
   const inviteLink = inviteUrl(code, pin);
 
@@ -594,31 +700,47 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         <FadeInSection delay={30}>
         <View style={[styles.playerCard, { height: playerH + 0, width: playerW }, shadow()]}>
           {isYT && ytId ? (
-            <YoutubeIframe
+            <YouTubePlayer
               ref={ytRef}
               height={playerH}
               width={playerW}
               videoId={ytId}
               play={playing}
-              onChangeState={(s: PLAYER_STATES) => {
-                if (s === PLAYER_STATES.PLAYING) {
+              isHost={isHost}
+              onAutoplayMuted={(mutedNow) => setAutoplayMuted(mutedNow)}
+              onChangeState={(s: YTState) => {
+                ytActualStateRef.current = s;
+                if (s === 'playing') {
                   setReady(true);
-                  if (isHost && !playingRef.current) {
+                  if (isHost && !playingRef.current && Date.now() - lastHostCmdAtRef.current > 500) {
                     playingRef.current = true;
                     setPlaying(true);
-                    void publishState();
+                    void getPos().then((pos) => {
+                      const now = Date.now();
+                      channel.publish({ t: 'action', from: me, kind: 'play', pos, ts: now });
+                      channel.publish({ t: 'state', from: me, playing: true, pos, ts: now, src: sourceRef.current });
+                    });
                   }
-                } else if (s === PLAYER_STATES.PAUSED) {
+                } else if (s === 'paused') {
                   setReady(true);
+                  if (isHost && playingRef.current && Date.now() - lastHostCmdAtRef.current > 500) {
+                    playingRef.current = false;
+                    setPlaying(false);
+                    void getPos().then((pos) => {
+                      const now = Date.now();
+                      channel.publish({ t: 'action', from: me, kind: 'pause', pos, ts: now });
+                      channel.publish({ t: 'state', from: me, playing: false, pos, ts: now, src: sourceRef.current });
+                    });
+                  }
+                } else if (s === 'ended') {
                   if (isHost && playingRef.current) {
                     playingRef.current = false;
                     setPlaying(false);
-                    void publishState();
-                  }
-                } else if (s === PLAYER_STATES.ENDED) {
-                  if (isHost) {
-                    playingRef.current = false;
-                    setPlaying(false);
+                    void getPos().then((pos) => {
+                      const now = Date.now();
+                      channel.publish({ t: 'action', from: me, kind: 'pause', pos, ts: now });
+                      channel.publish({ t: 'state', from: me, playing: false, pos, ts: now, src: sourceRef.current });
+                    });
                   }
                 }
               }}
@@ -628,19 +750,6 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                   const st = lastHostStateRef.current;
                   if (st) applyGuestState(st.playing, st.pos, st.ts, null, true);
                 }
-              }}
-              initialPlayerParams={{
-                preventFullScreen: true,
-                rel: false,
-                iv_load_policy: 3,
-                color: 'white',
-              }}
-              webViewProps={{
-                allowsInlineMediaPlayback: true,
-                mediaPlaybackRequiresUserAction: Platform.OS === 'web' ? false : true,
-                javaScriptEnabled: true,
-                domStorageEnabled: true,
-                originWhitelist: ['*'],
               }}
             />
           ) : source && source.type !== 'youtube' ? (
@@ -725,11 +834,18 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               style={styles.tapHint}
               onPress={() => {
                 setTapDone(true);
-                if (!isYT) playerRef.current?.play();
+                setAutoplayMuted(false);
+                if (isYT) {
+                  ytRef.current?.unMute();
+                  if (playingRef.current) ytRef.current?.playVideo();
+                } else if (playerRef.current) {
+                  playerRef.current.muted = false;
+                  if (playingRef.current) playerRef.current.play();
+                }
               }}
             >
               <Ionicons name="volume-medium-outline" size={15} color="#1D1406" />
-              <Text style={styles.tapHintText}>{isYT ? 'Tap the video to enable sound' : 'Tap to enable sound'}</Text>
+              <Text style={styles.tapHintText}>Tap to enable sound</Text>
             </Pressable>
           ) : null}
         </View>
@@ -780,6 +896,19 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         </View>
         </FadeInSection>
 
+        {/* voice audio chat bar */}
+        <FadeInSection delay={120}>
+          <VoiceBar
+            me={me}
+            participants={participants}
+            voiceState={voiceState}
+            onJoin={() => void voice.join()}
+            onLeave={() => voice.leave()}
+            onToggleMute={() => voice.setMuted(!voiceState.muted)}
+            onToggleDeafen={() => voice.setDeafened(!voiceState.deafened)}
+          />
+        </FadeInSection>
+
         {/* bottom panel */}
         <FadeInSection delay={150} style={{ flex: 1 }}>
         <View style={styles.bottomPanel}>
@@ -788,7 +917,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             onChange={setPanel}
             options={[
               { key: 'chat', label: `Chat${messages.length ? ` · ${messages.length}` : ''}` },
-              { key: 'people', label: `People · ${participants.length}` },
+              { key: 'people', label: `People · ${participants.length}${voicePeerCount ? ` · ${voicePeerCount} 🎙` : ''}` },
             ]}
           />
           <View style={styles.panelBody}>
@@ -799,6 +928,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                 participants={participants}
                 me={me}
                 hostOnline={hostOnline || isHost}
+                voiceState={voiceState}
                 onInvite={() => setInviteOpen(true)}
               />
             )}
@@ -852,16 +982,121 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   );
 }
 
+/* ---------------- voice audio bar ---------------- */
+function VoiceBar({
+  me,
+  participants,
+  voiceState,
+  onJoin,
+  onLeave,
+  onToggleMute,
+  onToggleDeafen,
+}: {
+  me: string;
+  participants: Participant[];
+  voiceState: VoiceStateSnapshot;
+  onJoin: () => void;
+  onLeave: () => void;
+  onToggleMute: () => void;
+  onToggleDeafen: () => void;
+}): React.JSX.Element {
+  const activeSpeakers = participants.filter((p) => {
+    if (p.id === me) return voiceState.joined;
+    return voiceState.peers[p.id]?.joined;
+  });
+
+  return (
+    <View style={[styles.voiceBar, voiceState.joined && styles.voiceBarActive]}>
+      {!voiceState.joined ? (
+        <View style={styles.voiceIdleRow}>
+          <View style={styles.voiceIconWrap}>
+            <Ionicons name="mic-outline" size={16} color={C.amber} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.voiceTitle}>
+              {activeSpeakers.length > 0
+                ? `${activeSpeakers.length} ${activeSpeakers.length === 1 ? 'friend' : 'friends'} in voice chat`
+                : 'Room voice chat'}
+            </Text>
+            <Text style={styles.voiceSub} numberOfLines={1}>
+              {voiceState.error
+                ? voiceState.error
+                : 'Talk live with friends while watching'}
+            </Text>
+          </View>
+          <PressScale onPress={onJoin} disabled={voiceState.joining}>
+            <View style={styles.voiceJoinBtn}>
+              <Ionicons name={voiceState.joining ? 'hourglass-outline' : 'call-outline'} size={14} color="#1D1406" style={{ marginRight: 5 }} />
+              <Text style={styles.voiceJoinText}>{voiceState.joining ? 'Joining…' : 'Join voice'}</Text>
+            </View>
+          </PressScale>
+        </View>
+      ) : (
+        <View style={styles.voiceLiveRow}>
+          <View style={styles.voiceSpeakers}>
+            {activeSpeakers.map((p) => {
+              const isMe = p.id === me;
+              const v: VoicePeerState | undefined = isMe ? undefined : voiceState.peers[p.id];
+              const speaking = isMe ? voiceState.localSpeaking : v?.speaking ?? false;
+              const muted = isMe ? voiceState.muted : v?.muted ?? false;
+              return (
+                <View key={p.id} style={[styles.voiceAvatarChip, speaking && styles.voiceAvatarSpeaking]}>
+                  <Avatar name={p.name} color={p.color} size={26} ring={speaking} />
+                  <Text style={styles.voiceChipName} numberOfLines={1}>
+                    {isMe ? 'You' : p.name}
+                  </Text>
+                  <Ionicons
+                    name={muted ? 'mic-off' : 'mic'}
+                    size={11}
+                    color={muted ? C.red : speaking ? C.green : C.faint}
+                  />
+                </View>
+              );
+            })}
+          </View>
+          <View style={styles.voiceControls}>
+            <PressScale onPress={onToggleMute}>
+              <View style={[styles.voiceCtrlBtn, voiceState.muted && styles.voiceCtrlMuted]}>
+                <Ionicons
+                  name={voiceState.muted ? 'mic-off' : 'mic'}
+                  size={16}
+                  color={voiceState.muted ? C.red : C.text}
+                />
+              </View>
+            </PressScale>
+            <PressScale onPress={onToggleDeafen}>
+              <View style={[styles.voiceCtrlBtn, voiceState.deafened && styles.voiceCtrlMuted]}>
+                <Ionicons
+                  name={voiceState.deafened ? 'volume-mute' : 'headset-outline'}
+                  size={16}
+                  color={voiceState.deafened ? C.amber : C.text}
+                />
+              </View>
+            </PressScale>
+            <PressScale onPress={onLeave}>
+              <View style={[styles.voiceCtrlBtn, styles.voiceCtrlLeave]}>
+                <Ionicons name="call" size={15} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+              </View>
+            </PressScale>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
 /* ---------------- people list ---------------- */
 function PeopleList({
   participants,
   me,
   hostOnline,
+  voiceState,
   onInvite,
 }: {
   participants: Participant[];
   me: string;
   hostOnline: boolean;
+  voiceState: VoiceStateSnapshot;
   onInvite: () => void;
 }): React.JSX.Element {
   return (
@@ -872,21 +1107,37 @@ function PeopleList({
           {hostOnline ? 'Room is live' : 'Waiting for the host to appear'} · {participants.length} watching
         </Text>
       </View>
-      {participants.map((p) => (
-        <View key={p.id} style={styles.personCard}>
-          <Avatar name={p.name} color={p.color} size={36} ring={p.isHost} />
-          <View style={{ flex: 1 }}>
-            <Text style={[T.h3, { fontSize: 14.5 }]} numberOfLines={1}>
-              {p.name}
-            </Text>
-            <Text style={T.tiny}>
-              {p.isHost ? 'HOST' : 'GUEST'}
-              {p.id === me ? ' · YOU' : ''}
-            </Text>
+      {participants.map((p) => {
+        const isMe = p.id === me;
+        const peerVoice = isMe ? undefined : voiceState.peers[p.id];
+        const inVoice = isMe ? voiceState.joined : Boolean(peerVoice?.joined);
+        const speaking = isMe ? voiceState.localSpeaking : Boolean(peerVoice?.speaking);
+        const muted = isMe ? voiceState.muted : Boolean(peerVoice?.muted);
+        return (
+          <View key={p.id} style={[styles.personCard, speaking && styles.personCardSpeaking]}>
+            <Avatar name={p.name} color={p.color} size={36} ring={p.isHost || speaking} />
+            <View style={{ flex: 1 }}>
+              <Text style={[T.h3, { fontSize: 14.5 }]} numberOfLines={1}>
+                {p.name}
+              </Text>
+              <Text style={T.tiny}>
+                {p.isHost ? 'HOST' : 'GUEST'}
+                {isMe ? ' · YOU' : ''}
+                {inVoice ? (muted ? ' · MIC MUTED' : speaking ? ' · SPEAKING' : ' · IN VOICE') : ''}
+              </Text>
+            </View>
+            {inVoice ? (
+              <Ionicons
+                name={muted ? 'mic-off' : 'mic'}
+                size={15}
+                color={muted ? C.red : speaking ? C.green : C.amber}
+                style={{ marginRight: p.isHost ? 6 : 0 }}
+              />
+            ) : null}
+            {p.isHost ? <Ionicons name="star" size={15} color={C.amber} /> : null}
           </View>
-          {p.isHost ? <Ionicons name="star" size={15} color={C.amber} /> : null}
-        </View>
-      ))}
+        );
+      })}
       <View style={{ marginTop: 12 }}>
         <Btn label="Invite friends" icon="person-add-outline" variant="soft" onPress={onInvite} />
       </View>
@@ -1062,6 +1313,102 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     marginBottom: 8,
+  },
+  personCardSpeaking: {
+    borderColor: 'rgba(74,222,156,0.55)',
+    backgroundColor: 'rgba(74,222,156,0.08)',
+  },
+  voiceBar: {
+    backgroundColor: C.panel,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: R.l,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  voiceBarActive: {
+    borderColor: 'rgba(74,222,156,0.35)',
+    backgroundColor: 'rgba(74,222,156,0.06)',
+  },
+  voiceIdleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  voiceIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,180,55,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,55,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceTitle: { color: C.text, fontSize: 13, fontWeight: '700' },
+  voiceSub: { color: C.faint, fontSize: 11, fontWeight: '500', marginTop: 1 },
+  voiceJoinBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: C.amber,
+    borderRadius: R.pill,
+    paddingHorizontal: 13,
+    height: 34,
+  },
+  voiceJoinText: { color: '#1D1406', fontSize: 12.5, fontWeight: '800' },
+  voiceLiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  voiceSpeakers: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  voiceAvatarChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: R.pill,
+    paddingLeft: 3,
+    paddingRight: 8,
+    paddingVertical: 3,
+    maxWidth: 120,
+  },
+  voiceAvatarSpeaking: {
+    borderColor: C.green,
+    backgroundColor: 'rgba(74,222,156,0.14)',
+  },
+  voiceChipName: { color: C.text, fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
+  voiceControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  voiceCtrlBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: C.panelStrong,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceCtrlMuted: {
+    borderColor: 'rgba(255,107,129,0.45)',
+    backgroundColor: 'rgba(255,107,129,0.15)',
+  },
+  voiceCtrlLeave: {
+    backgroundColor: C.red,
+    borderColor: C.red,
   },
   personRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   personName: { color: C.text, fontSize: 14, fontWeight: '600', flex: 1 },
