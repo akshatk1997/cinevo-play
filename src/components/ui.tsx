@@ -64,8 +64,21 @@ export function FadeInSection({
 
   useEffect(() => {
     const easing = Easing.out(Easing.cubic);
-    opacity.value = withDelay(delay, withTiming(1, { duration: 380, easing }));
-    translateY.value = withDelay(delay, withTiming(0, { duration: 380, easing }));
+    const raf = requestAnimationFrame(() => {
+      opacity.value = withDelay(delay, withTiming(1, { duration: 360, easing }));
+      translateY.value = withDelay(delay, withTiming(0, { duration: 360, easing }));
+    });
+    // Fallback ensures elements never remain invisible if web RAF is throttled on background tabs
+    const fallback = setTimeout(() => {
+      if (opacity.value < 1) {
+        opacity.value = withTiming(1, { duration: 180, easing });
+        translateY.value = withTiming(0, { duration: 180, easing });
+      }
+    }, delay + 450);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(fallback);
+    };
   }, [delay, offset, opacity, translateY]);
 
   const anim = useAnimatedStyle(() => ({

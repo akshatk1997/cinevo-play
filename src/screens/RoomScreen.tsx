@@ -128,6 +128,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const lastHostStateRef = useRef<{ playing: boolean; pos: number; ts: number } | null>(null);
   const ytActualStateRef = useRef<YTState>('unstarted');
   const lastHostCmdAtRef = useRef(0);
+  const lastSeekAtRef = useRef(0);
 
   const isYT = source?.type === 'youtube';
   const ytId = isYT && source ? parseYouTubeId(source.src) ?? source.src : null;
@@ -258,6 +259,9 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       try {
         const t = await ref.getCurrentTime();
         if (typeof t === 'number' && Number.isFinite(t)) {
+          if (t === 0 && Date.now() - lastSeekAtRef.current < 1500 && positionRef.current > 1) {
+            return;
+          }
           positionRef.current = t;
           setPosition(t);
         }
@@ -351,11 +355,15 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             ref.pauseVideo();
           }
           if (hard) {
+            lastSeekAtRef.current = Date.now();
             ref.seekTo(target, true);
           } else {
             void ref.getCurrentTime().then((cur) => {
               const tol = msgPlaying ? SYNC_DRIFT : 0.75;
-              if (Math.abs(cur - target) > tol) ref.seekTo(target, true);
+              if (Math.abs(cur - target) > tol) {
+                lastSeekAtRef.current = Date.now();
+                ref.seekTo(target, true);
+              }
             }).catch(() => {});
           }
         }
@@ -413,6 +421,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           if (m.kind === 'seek') {
             const target = playingRef.current ? m.pos + Math.max(0, (Date.now() - msgTs) / 1000) : m.pos;
             lastHostStateRef.current = { playing: playingRef.current, pos: m.pos, ts: msgTs };
+            lastSeekAtRef.current = Date.now();
             positionRef.current = target;
             setPosition(target);
             if (sourceRef.current?.type === 'youtube') {
@@ -587,6 +596,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       if (!isHost || !source) return;
       const clamped = Math.max(0, Math.min(v, durationRef.current || v));
       lastHostCmdAtRef.current = Date.now();
+      lastSeekAtRef.current = Date.now();
       if (source.type === 'youtube') {
         ytRef.current?.seekTo(clamped, true);
       } else if (playerRef.current) {
@@ -659,8 +669,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
 
   /* ---------------- derived UI ---------------- */
-  const playerW = width - 32;
-  const playerH = Math.min(Math.round((playerW * 9) / 16), 220);
+  const playerW = Math.min(width - 32, 720);
+  const playerH = Math.min(Math.round((playerW * 9) / 16), Platform.OS === 'web' ? 280 : 220);
   const hostOnline = participants.some((p) => p.isHost && p.id !== me);
   const showWaiting = !isHost && (!source || waitingForHost);
   const showTapHint = Platform.OS === 'web' && !isHost && (autoplayMuted || (playing && !tapDone)) && !!source;
@@ -1180,7 +1190,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   connText: { color: C.amber, fontSize: 11, fontWeight: '700' },
-  body: { flex: 1, paddingHorizontal: 16, paddingTop: 12, gap: 12 },
+  body: { flex: 1, paddingHorizontal: 16, paddingTop: 12, gap: 12, width: '100%', maxWidth: 752, alignSelf: 'center' },
   playerCard: {
     borderRadius: R.xl,
     backgroundColor: '#000',
