@@ -335,7 +335,7 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
                       <Ionicons
                         name={localVideo ? 'film' : 'cloud-upload-outline'}
                         size={24}
-                        color={localVideo ? '#1D1406' : C.amber}
+                        color="#1D1406"
                       />
                     </View>
                     <View style={{ flex: 1 }}>

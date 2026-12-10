@@ -105,7 +105,13 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [copied, setCopied] = useState<string | null>(null);
   const [tapDone, setTapDone] = useState(false);
   const [autoplayMuted, setAutoplayMuted] = useState(false);
-  const [driveMode, setDriveMode] = useState<'direct' | 'embed'>('direct');
+  const [driveMode, setDriveMode] = useState<'direct' | 'embed'>(() =>
+    Platform.OS === 'web' &&
+    initialSource?.type === 'drive' &&
+    !initialSource.src.includes('access_token=')
+      ? 'embed'
+      : 'direct'
+  );
   const [localStatus, setLocalStatus] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>({
     joined: false,
@@ -403,7 +409,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       lastHostStateRef.current = { playing: msgPlaying, pos, ts };
       const nextSrc = src ?? sourceRef.current;
       if (src && src.src !== sourceRef.current?.src) {
-        setDriveMode('direct');
+        setDriveMode(
+          Platform.OS === 'web' && src.type === 'drive' && !src.src.includes('access_token=')
+            ? 'embed'
+            : 'direct'
+        );
         setSource(src);
         setReady(false);
       }
@@ -754,7 +764,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
   /* ---------------- derived UI ---------------- */
   const playerW = Math.min(width - 32, 720);
-  const playerH = Math.min(Math.round((playerW * 9) / 16), Platform.OS === 'web' ? 280 : 220);
+  const playerH = Math.min(Math.round((playerW * 9) / 16), Platform.OS === 'web' ? 235 : 215);
   const hostOnline = participants.some((p) => p.isHost && p.id !== me);
   const showWaiting = !isHost && (!source || waitingForHost);
   const showTapHint = Platform.OS === 'web' && !isHost && (autoplayMuted || (playing && !tapDone)) && !!source;

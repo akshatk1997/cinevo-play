@@ -45,7 +45,7 @@ export function ChatPanel({
     >
       {messages.length === 0 ? (
         <View style={styles.empty}>
-          <Ionicons name="chatbubbles-outline" size={26} color={C.faint} />
+          <Ionicons name="chatbubbles-outline" size={20} color={C.faint} />
           <Text style={styles.emptyText}>Say hi — everyone in the room sees this instantly.</Text>
         </View>
       ) : (
@@ -120,14 +120,16 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 30,
+    paddingHorizontal: 24,
+    paddingVertical: 8,
+    overflow: 'hidden',
   },
   emptyText: {
     color: C.faint,
-    fontSize: 13,
-    marginTop: 10,
+    fontSize: 12.5,
+    marginTop: 6,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 17,
   },
   quickRow: {
     flexDirection: 'row',
