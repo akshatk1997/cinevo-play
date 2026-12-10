@@ -101,18 +101,6 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               </View>
             </View>
             <View style={styles.headerRight}>
-              <PressScale onPress={toggleDataSaver}>
-                <View style={[styles.saverPill, settings.dataSaver && styles.saverPillOn]}>
-                  <Ionicons
-                    name={settings.dataSaver ? 'leaf' : 'leaf-outline'}
-                    size={13}
-                    color={settings.dataSaver ? C.green : C.faint}
-                  />
-                  <Text style={[styles.saverText, settings.dataSaver && { color: C.green }]}>
-                    {settings.dataSaver ? 'Saver ON' : 'Data Saver'}
-                  </Text>
-                </View>
-              </PressScale>
               <PressScale onPress={() => navigation.navigate('Profile')}>
                 <Avatar name={profile.name || 'You'} color={profile.color} size={38} ring />
               </PressScale>

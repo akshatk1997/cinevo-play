@@ -7,6 +7,7 @@ export interface YouTubePlayerRef {
   playVideo: () => void;
   pauseVideo: () => void;
   unMute: () => void;
+  setQuality?: (quality: string) => void;
 }
 
 export interface YouTubePlayerProps {

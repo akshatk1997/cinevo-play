@@ -161,8 +161,12 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
           <IconButton icon="film-outline" onPress={() => navigation.navigate('Home')} />
         </View>
 
-        {/* identity */}
+        {/* Category: Account */}
         <FadeInSection delay={40}>
+        <SectionTitle
+          title="Account"
+          sub="Your display name and avatar shown to friends in watch rooms."
+        />
         <Card style={{ gap: 14 }}>
           <View style={styles.idRow}>
             <Avatar name={profile.name || 'You'} color={profile.color} size={54} ring />
@@ -200,11 +204,11 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
         </Card>
         </FadeInSection>
 
-        {/* Data Saver Mode */}
+        {/* Category: Playback & Data */}
         <FadeInSection delay={80}>
           <SectionTitle
-            title="Data Saver"
-            sub="Reduces mobile data usage while keeping video sync and voice chat smooth."
+            title="Playback & Data"
+            sub="Manage mobile data usage while keeping video sync and voice chat smooth."
           />
           <Card style={{ gap: 12 }}>
             <View style={styles.rowSpread}>
@@ -244,11 +248,11 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
           </Card>
         </FadeInSection>
 
-        {/* Google Drive access */}
+        {/* Category: Cloud & Sync */}
         <FadeInSection delay={100}>
           <SectionTitle
-            title="Google Drive access"
-            sub="Only the host needs this — to stream private Drive files for the room. YouTube never needs sign-in."
+            title="Cloud & Sync"
+            sub="Connect Google Drive for private files. Public Drive & YouTube links work without sign-in."
           />
           <Card style={{ gap: 12 }}>
             <View style={styles.rowSpread}>

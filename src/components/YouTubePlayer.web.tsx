@@ -107,6 +107,14 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
             /* ignore */
           }
         },
+        setQuality: (quality: string) => {
+          if (!readyRef.current) return;
+          try {
+            playerRef.current?.setPlaybackQuality?.(quality);
+          } catch {
+            /* ignore */
+          }
+        },
         getCurrentTime: async () => {
           if (!readyRef.current) return 0;
           try {

@@ -113,6 +113,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [changeTab, setChangeTab] = useState<'youtube' | 'drive' | 'local'>('youtube');
   const [changeUrl, setChangeUrl] = useState('');
   const [changeError, setChangeError] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [videoQuality, setVideoQuality] = useState<'auto' | 'hd1080' | 'hd720' | 'large' | 'medium' | 'small'>('auto');
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [friendsExpanded, setFriendsExpanded] = useState(true);
+  const playerDomRef = useRef<any>(null);
   const [localStatus, setLocalStatus] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>({
     joined: false,
@@ -854,6 +859,36 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
   const inviteLink = inviteUrl(code, pin);
 
+  const toggleFullscreen = useCallback(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const el = playerDomRef.current as HTMLElement | null;
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => {});
+        setIsFullscreen(false);
+      } else if (el?.requestFullscreen) {
+        void el.requestFullscreen().catch(() => {});
+        setIsFullscreen(true);
+      } else {
+        setIsFullscreen((v) => !v);
+      }
+    } else {
+      setIsFullscreen((v) => !v);
+    }
+    haptic();
+  }, []);
+
+  const applyQuality = useCallback(
+    (q: 'auto' | 'hd1080' | 'hd720' | 'large' | 'medium' | 'small') => {
+      setVideoQuality(q);
+      setQualityOpen(false);
+      if (isYT) {
+        ytRef.current?.setQuality?.(q === 'auto' ? 'default' : q);
+      }
+      haptic();
+    },
+    [isYT]
+  );
+
   /* ---------------- render ---------------- */
   return (
     <View style={styles.root}>
@@ -875,15 +910,6 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           </View>
         </PressScale>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <PressScale onPress={() => setSettings({ ...settings, dataSaver: !settings.dataSaver })}>
-            <View style={[styles.roomSaverPill, settings.dataSaver && styles.roomSaverPillOn]}>
-              <Ionicons
-                name={settings.dataSaver ? 'leaf' : 'leaf-outline'}
-                size={12}
-                color={settings.dataSaver ? C.green : C.faint}
-              />
-            </View>
-          </PressScale>
           {isHost ? (
             <IconButton
               icon="link-outline"
@@ -907,7 +933,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       <View style={styles.body}>
         {/* player */}
         <FadeInSection delay={30}>
-        <View style={[styles.playerCard, { height: playerH + 0, width: playerW }, shadow()]}>
+        <View ref={playerDomRef} style={[styles.playerCard, { height: playerH + 0, width: playerW }, shadow()]}>
           {isYT && ytId ? (
             <YouTubePlayer
               ref={ytRef}
@@ -1091,9 +1117,124 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             </View>
           ) : null}
 
-          <View style={styles.liveBadge} pointerEvents="none">
-            <Animated.View style={[styles.liveDotSmall, pulseStyle]} />
-            <Text style={styles.liveBadgeText}>{isHost ? 'YOU HOST' : 'LIVE'}</Text>
+          <View style={styles.playerTopRight} pointerEvents="box-none">
+            <View style={styles.liveBadge} pointerEvents="none">
+              <Animated.View style={[styles.liveDotSmall, pulseStyle]} />
+              <Text style={styles.liveBadgeText}>{isHost ? 'YOU HOST' : 'LIVE'}</Text>
+            </View>
+            <Pressable
+              style={styles.playerCtrlPill}
+              onPress={() => setQualityOpen((v) => !v)}
+            >
+              <Ionicons name="options-outline" size={12} color={C.amber} />
+              <Text style={styles.playerCtrlText}>
+                {videoQuality === 'auto'
+                  ? 'Auto'
+                  : videoQuality === 'hd1080'
+                  ? '1080p'
+                  : videoQuality === 'hd720'
+                  ? '720p'
+                  : videoQuality === 'large'
+                  ? '480p'
+                  : videoQuality === 'medium'
+                  ? '360p'
+                  : '240p'}
+              </Text>
+            </Pressable>
+            <Pressable style={styles.playerCtrlPill} onPress={toggleFullscreen}>
+              <Ionicons name={isFullscreen ? 'contract-outline' : 'expand-outline'} size={13} color={C.text} />
+            </Pressable>
+          </View>
+
+          {qualityOpen ? (
+            <View style={styles.qualityMenu}>
+              {(
+                [
+                  { key: 'auto', label: 'Auto' },
+                  { key: 'hd1080', label: '1080p HD' },
+                  { key: 'hd720', label: '720p HD' },
+                  { key: 'large', label: '480p' },
+                  { key: 'medium', label: '360p' },
+                  { key: 'small', label: '240p (Low)' },
+                ] as const
+              ).map((opt) => (
+                <Pressable
+                  key={opt.key}
+                  style={[styles.qualityItem, videoQuality === opt.key && styles.qualityItemActive]}
+                  onPress={() => applyQuality(opt.key)}
+                >
+                  <Text style={[styles.qualityItemText, videoQuality === opt.key && { color: '#1D1406', fontWeight: '800' }]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
+          {/* Bottom-inside-player Friends & Voice overlay */}
+          <View style={styles.friendsOverlay} pointerEvents="box-none">
+            <Pressable
+              style={styles.friendsMinBtn}
+              onPress={() => setFriendsExpanded((v) => !v)}
+            >
+              <Ionicons
+                name={friendsExpanded ? 'chevron-down' : 'chevron-up'}
+                size={14}
+                color={C.text}
+              />
+            </Pressable>
+
+            {friendsExpanded ? (
+              <View style={styles.friendsScroll}>
+                {participants.map((p) => {
+                  const isMe = p.id === me;
+                  const v: VoicePeerState | undefined = isMe ? undefined : voiceState.peers[p.id];
+                  const speaking = isMe ? voiceState.localSpeaking : v?.speaking ?? false;
+                  const muted = isMe ? (!voiceState.joined || voiceState.muted) : v?.muted ?? false;
+                  return (
+                    <View key={p.id} style={[styles.friendChip, speaking && styles.friendChipSpeaking]}>
+                      <Avatar name={p.name} color={p.color} size={22} ring={speaking} />
+                      <Text style={styles.friendName} numberOfLines={1}>
+                        {isMe ? 'You' : p.name}
+                      </Text>
+                      <Ionicons
+                        name={muted ? 'mic-off' : 'mic'}
+                        size={10}
+                        color={muted ? C.red : speaking ? C.green : C.faint}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            ) : (
+              <Pressable style={styles.friendsCollapsedPill} onPress={() => setFriendsExpanded(true)}>
+                <Text style={styles.friendsCollapsedText}>
+                  {participants.length} {participants.length === 1 ? 'friend' : 'friends'}
+                </Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              style={[
+                styles.playerMuteBtn,
+                voiceState.joined && !voiceState.muted && styles.playerMuteBtnLive,
+              ]}
+              onPress={() => (voiceState.joined ? voice.setMuted(!voiceState.muted) : void voice.join())}
+            >
+              <Ionicons
+                name={!voiceState.joined || voiceState.muted ? 'mic-off' : 'mic'}
+                size={13}
+                color={!voiceState.joined || voiceState.muted ? C.red : C.green}
+              />
+              <Text
+                style={[
+                  styles.playerMuteText,
+                  { color: !voiceState.joined || voiceState.muted ? C.red : C.green },
+                ]}
+              >
+                {!voiceState.joined || voiceState.muted ? 'Muted' : 'Live'}
+              </Text>
+            </Pressable>
           </View>
 
           {!ready && source && !videoError ? (
@@ -1140,42 +1281,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         </View>
         </FadeInSection>
 
-        {/* voice audio chat bar */}
-        <FadeInSection delay={120}>
-          <VoiceBar
-            me={me}
-            participants={participants}
-            voiceState={voiceState}
-            onJoin={() => void voice.join()}
-            onLeave={() => voice.leave()}
-            onToggleMute={() => voice.setMuted(!voiceState.muted)}
-            onToggleDeafen={() => voice.setDeafened(!voiceState.deafened)}
-          />
-        </FadeInSection>
-
-        {/* bottom panel */}
+        {/* bottom panel: Chat default */}
         <FadeInSection delay={150} style={{ flex: 1 }}>
         <View style={styles.bottomPanel}>
-          <Segmented
-            value={panel}
-            onChange={setPanel}
-            options={[
-              { key: 'chat', label: `Chat${messages.length ? ` · ${messages.length}` : ''}` },
-              { key: 'people', label: `People · ${participants.length}${voicePeerCount ? ` · ${voicePeerCount} 🎙` : ''}` },
-            ]}
-          />
           <View style={styles.panelBody}>
-            {panel === 'chat' ? (
-              <ChatPanel messages={messages} onSend={sendChat} onReact={sendReact} />
-            ) : (
-              <PeopleList
-                participants={participants}
-                me={me}
-                hostOnline={hostOnline || isHost}
-                voiceState={voiceState}
-                onInvite={() => setInviteOpen(true)}
-              />
-            )}
+            <ChatPanel messages={messages} onSend={sendChat} onReact={sendReact} />
           </View>
         </View>
         </FadeInSection>
@@ -1508,9 +1618,6 @@ const styles = StyleSheet.create({
   },
   modePillText: { color: C.sky, fontSize: 10.5, fontWeight: '800' },
   liveBadge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1519,6 +1626,118 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     height: 26,
   },
+  playerTopRight: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    zIndex: 20,
+  },
+  playerCtrlPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    height: 24,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(10,10,16,0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  playerCtrlText: { color: C.text, fontSize: 10.5, fontWeight: '700' },
+  qualityMenu: {
+    position: 'absolute',
+    top: 40,
+    right: 10,
+    width: 120,
+    borderRadius: R.m,
+    backgroundColor: 'rgba(12,12,20,0.95)',
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 4,
+    gap: 2,
+    zIndex: 30,
+  },
+  qualityItem: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  qualityItemActive: { backgroundColor: C.amber },
+  qualityItemText: { color: C.text, fontSize: 12, fontWeight: '600' },
+  friendsOverlay: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    zIndex: 20,
+  },
+  friendsMinBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(10,10,16,0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  friendsScroll: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'nowrap',
+    overflow: 'hidden',
+  },
+  friendChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(10,10,16,0.75)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    maxWidth: 105,
+  },
+  friendChipSpeaking: {
+    borderColor: C.green,
+    backgroundColor: 'rgba(16,40,28,0.85)',
+  },
+  friendName: { color: C.text, fontSize: 11, fontWeight: '600', maxWidth: 52 },
+  friendsCollapsedPill: {
+    paddingHorizontal: 9,
+    height: 26,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(10,10,16,0.75)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    justifyContent: 'center',
+  },
+  friendsCollapsedText: { color: C.sub, fontSize: 11, fontWeight: '600' },
+  playerMuteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    height: 28,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(10,10,16,0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.4)',
+  },
+  playerMuteBtnLive: {
+    borderColor: 'rgba(52,211,153,0.45)',
+    backgroundColor: 'rgba(16,40,28,0.86)',
+  },
+  playerMuteText: { fontSize: 11, fontWeight: '700' },
   liveBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
   buffering: {
     ...ABS,
