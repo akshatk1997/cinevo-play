@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cinevo",
     "slug": "agon-preview",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "scheme": "cinevo",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "app.cinevo.mobile",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "backgroundColor": "#060609",
         "foregroundImage": "./assets/android-icon-foreground.png",

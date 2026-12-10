@@ -79,7 +79,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const isHost = initialRole === 'host';
   const { profile, settings, setSettings, upsertRecent } = useSettings();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
 
   /* ---------------- identity & refs ---------------- */
   const meRef = useRef(makeId('u'));
@@ -407,9 +407,21 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       const doLeave = () => {
         voice.leave();
         if (isHost) channel.publish({ t: 'bye', from: me });
-        setTimeout(() => navigation.goBack(), 220);
+        setTimeout(() => {
+          if (navigation.canGoBack()) {
+            navigation.goBack();
+          } else {
+            navigation.navigate('Tabs');
+          }
+        }, 120);
       };
       if (skipConfirm) return doLeave();
+      if (Platform.OS === 'web') {
+        if (typeof window === 'undefined' || window.confirm(isHost ? 'Leave room and end stream for everyone?' : 'Leave this room?')) {
+          doLeave();
+        }
+        return;
+      }
       Alert.alert('Leave room?', isHost ? 'This ends the party for everyone.' : 'You can rejoin with the same code.', [
         { text: 'Stay', style: 'cancel' },
         { text: 'Leave', style: 'destructive', onPress: doLeave },
@@ -852,6 +864,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   /* ---------------- derived UI ---------------- */
   const playerW = Math.min(width - 32, 720);
   const playerH = Math.min(Math.round((playerW * 9) / 16), Platform.OS === 'web' ? 235 : 215);
+  const activeW = isFullscreen ? width : playerW;
+  const activeH = isFullscreen ? height : playerH;
   const hostOnline = participants.some((p) => p.isHost && p.id !== me);
   const showWaiting = !isHost && (!source || waitingForHost);
   const showTapHint = Platform.OS === 'web' && !isHost && (autoplayMuted || (playing && !tapDone)) && !!source;
@@ -860,6 +874,15 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     Object.values(voiceState.peers).filter((v) => v.joined).length + (voiceState.joined ? 1 : 0);
 
   const inviteLink = inviteUrl(code, pin);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const onFsChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   const toggleFullscreen = useCallback(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -916,12 +939,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
       {/* header */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <PressScale onPress={() => leave()}>
-          <View style={styles.exitBtn}>
-            <Ionicons name="exit-outline" size={14} color={C.red} />
-            <Text style={styles.exitBtnText}>Exit</Text>
-          </View>
-        </PressScale>
+        <IconButton icon="exit-outline" onPress={() => leave()} />
         <PressScale onPress={() => void copy(code, 'code')}>
           <View style={styles.codeHeaderPill}>
             <View style={[styles.liveDot, { backgroundColor: status === 'online' ? C.green : C.red }]} />
@@ -953,12 +971,20 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       <View style={styles.body}>
         {/* player */}
         <FadeInSection delay={30}>
-        <View ref={playerDomRef} style={[styles.playerCard, { height: playerH + 0, width: playerW }, shadow()]}>
+        <View
+          ref={playerDomRef}
+          style={[
+            styles.playerCard,
+            { height: activeH, width: activeW },
+            isFullscreen && styles.playerCardFull,
+            shadow(),
+          ]}
+        >
           {isYT && ytId ? (
             <YouTubePlayer
               ref={ytRef}
-              height={playerH}
-              width={playerW}
+              height={activeH}
+              width={activeW}
               videoId={ytId}
               play={playing}
               isHost={isHost}
@@ -1014,8 +1040,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               uri={source.src}
               fileName={source.fileName}
               fileSize={source.fileSize}
-              width={playerW}
-              height={playerH}
+              width={activeW}
+              height={activeH}
               isHost={isHost}
               me={me}
               dataSaver={settings.dataSaver}
@@ -1052,8 +1078,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           ) : isDrive && driveId && driveMode === 'embed' ? (
             <DriveEmbedPlayer
               fileId={driveId}
-              width={playerW}
-              height={playerH}
+              width={activeW}
+              height={activeH}
               onReady={() => {
                 setReady(true);
                 setVideoError(false);
@@ -1607,6 +1633,18 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)',
     overflow: 'hidden',
     alignSelf: 'center',
+  },
+  playerCardFull: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+    borderRadius: 0,
+    borderWidth: 0,
+    zIndex: 999,
   },
   playerFill: { ...ABS, backgroundColor: '#000' },
   waitingBox: {
