@@ -68,7 +68,18 @@ export function driveDirectUrl(fileId: string, accessToken?: string | null): str
   if (accessToken) {
     return `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&access_token=${accessToken}`;
   }
-  return `https://drive.google.com/uc?export=download&id=${fileId}`;
+  return `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`;
+}
+
+export function driveEmbedUrl(fileId: string): string {
+  return `https://drive.google.com/file/d/${fileId}/preview`;
+}
+
+export function formatBytes(bytes?: number): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return 'Unknown size';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function youTubeThumb(id: string): string {
@@ -204,5 +215,6 @@ export function parseInviteUrl(raw: string): { code: string; pin?: string } | nu
 export function sourceLabel(s: MediaSource): string {
   if (s.type === 'youtube') return 'YouTube';
   if (s.type === 'drive') return 'Google Drive';
+  if (s.type === 'local') return 'Local Play';
   return 'Direct link';
 }

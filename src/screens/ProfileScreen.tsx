@@ -142,7 +142,15 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
     <View style={styles.root}>
       <Backdrop />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 16, paddingBottom: 40, paddingHorizontal: 20, gap: 18 }}
+        contentContainerStyle={{
+          paddingTop: insets.top + 16,
+          paddingBottom: 40,
+          paddingHorizontal: 20,
+          gap: 18,
+          maxWidth: 752,
+          width: '100%',
+          alignSelf: 'center',
+        }}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topRow}>
@@ -190,6 +198,50 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
           </View>
           <Btn label="Save profile" icon="checkmark" variant="soft" onPress={saveName} />
         </Card>
+        </FadeInSection>
+
+        {/* Data Saver Mode */}
+        <FadeInSection delay={80}>
+          <SectionTitle
+            title="Data Saver"
+            sub="Reduces mobile data usage while keeping video sync and voice chat smooth."
+          />
+          <Card style={{ gap: 12 }}>
+            <View style={styles.rowSpread}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={T.h3}>
+                  {settings.dataSaver ? 'Data Saver is ON' : 'Data Saver is OFF'}
+                </Text>
+                <Text style={[T.small, { marginTop: 3 }]}>
+                  Caps YouTube stream quality, limits voice chat to 24 kbps Opus, and reduces video pre-buffering.
+                </Text>
+              </View>
+              <PressScale onPress={() => setSettings({ ...settings, dataSaver: !settings.dataSaver })}>
+                <View
+                  style={[
+                    styles.saverToggle,
+                    settings.dataSaver && styles.saverToggleOn,
+                  ]}
+                >
+                  <Ionicons
+                    name={settings.dataSaver ? 'leaf' : 'leaf-outline'}
+                    size={16}
+                    color={settings.dataSaver ? '#072214' : C.sub}
+                    style={{ marginRight: 6 }}
+                  />
+                  <Text
+                    style={{
+                      color: settings.dataSaver ? '#072214' : C.text,
+                      fontWeight: '800',
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {settings.dataSaver ? 'ON' : 'Enable'}
+                  </Text>
+                </View>
+              </PressScale>
+            </View>
+          </Card>
         </FadeInSection>
 
         {/* Google Drive access */}
@@ -303,7 +355,7 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
         <Card style={{ gap: 10 }}>
           <View style={styles.rowSpread}>
             <Text style={T.h3}>About Cinevo</Text>
-            <Badge text="v1.0.2" tone="violet" />
+            <Badge text="v1.1.0" tone="violet" />
           </View>
           <Text style={T.small}>
             A cross-platform watch-party app — one codebase for iOS, Android and web. Playback syncs
@@ -368,4 +420,18 @@ const styles = StyleSheet.create({
     height: 38,
   },
   redirectText: { flex: 1, color: C.amber, fontSize: 11.5, fontWeight: '700' },
+  saverToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    height: 36,
+    borderRadius: R.pill,
+    backgroundColor: C.panelStrong,
+    borderWidth: 1,
+    borderColor: C.borderStrong,
+  },
+  saverToggleOn: {
+    backgroundColor: C.green,
+    borderColor: C.green,
+  },
 });

@@ -1,21 +1,22 @@
 import { Platform, TextStyle, ViewStyle } from 'react-native';
 
-/** Cinevo palette — midnight cinema: deep obsidian stage, warm marquee gold. */
+/** Cinevo palette — midnight cinema: deep obsidian stage, warm marquee gold, cool sky accents. */
 export const C = {
-  bg: '#060609',
-  bg2: '#0B0B11',
-  bg3: '#12121B',
-  panel: 'rgba(255,255,255,0.04)',
-  panelStrong: 'rgba(255,255,255,0.085)',
-  border: 'rgba(255,255,255,0.07)',
-  borderStrong: 'rgba(255,255,255,0.15)',
+  bg: '#050508',
+  bg2: '#0B0B12',
+  bg3: '#13131E',
+  panel: 'rgba(18,18,29,0.76)',
+  panelStrong: 'rgba(255,255,255,0.09)',
+  border: 'rgba(255,255,255,0.085)',
+  borderStrong: 'rgba(255,255,255,0.17)',
   text: '#FAF9F7',
-  sub: '#B6B6C4',
-  faint: '#838392',
+  sub: '#B8B8C8',
+  faint: '#86869A',
   amber: '#FFB437',
-  amberLight: '#FFD37A',
-  amberDeep: '#FF8A3D',
+  amberLight: '#FFD57E',
+  amberDeep: '#FF8438',
   violet: '#A78BFA',
+  sky: '#38BDF8',
   green: '#4ADE9C',
   red: '#FF6B81',
 };
@@ -25,7 +26,8 @@ export const R = { s: 12, m: 18, l: 24, xl: 30, pill: 999 } as const;
 /** Premium gradients used across surfaces. */
 export const GRAD = {
   gold: [C.amberLight, C.amber, C.amberDeep] as const,
-  card: ['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.025)'] as const,
+  card: ['rgba(255,255,255,0.075)', 'rgba(255,255,255,0.02)'] as const,
+  hero: ['#261C0E', '#11111B', '#08080F'] as const,
 };
 
 export const shadow = (a = 0.45): ViewStyle =>
@@ -45,22 +47,22 @@ export const glowShadow = (color = C.amber): ViewStyle =>
   (Platform.select({
     ios: {
       shadowColor: color,
-      shadowOpacity: 0.45,
-      shadowRadius: 18,
+      shadowOpacity: 0.48,
+      shadowRadius: 20,
       shadowOffset: { width: 0, height: 8 },
     },
-    android: { elevation: 8 },
+    android: { elevation: 9 },
     default: {},
   }) as ViewStyle);
 
 export const AVATAR_COLORS = [
   '#FFD37A', '#FF8A3D', '#F472B6', '#A78BFA',
-  '#60A5FA', '#4ADE9C', '#FF6B81', '#FACC15',
+  '#38BDF8', '#4ADE9C', '#FF6B81', '#FACC15',
 ];
 
 export const font = (w: TextStyle['fontWeight']): TextStyle => ({
   fontWeight: w,
-  letterSpacing: Platform.OS === 'ios' ? 0.2 : 0.2,
+  letterSpacing: 0.2,
 });
 
 export const T: Record<string, TextStyle> = {
@@ -69,7 +71,7 @@ export const T: Record<string, TextStyle> = {
   h2: { fontSize: 19, lineHeight: 25, color: C.text, ...font('700') },
   h3: { fontSize: 15.5, lineHeight: 21, color: C.text, ...font('700') },
   body: { fontSize: 14.5, lineHeight: 21, color: C.sub, ...font('400') },
-  small: { fontSize: 12.5, lineHeight: 17, color: C.faint, ...font('500') },
+  small: { fontSize: 12.5, lineHeight: 17.5, color: C.faint, ...font('500') },
   tiny: { fontSize: 11, lineHeight: 15, color: C.faint, ...font('600') },
 };
 

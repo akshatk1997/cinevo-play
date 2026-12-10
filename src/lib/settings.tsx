@@ -14,6 +14,7 @@ export interface Settings {
   broker: string;
   driveWebId: string;
   driveNativeId: string;
+  dataSaver: boolean;
 }
 
 export interface DriveState {
@@ -37,7 +38,12 @@ interface SettingsContextValue {
 }
 
 const DEFAULT_PROFILE: Profile = { name: '', color: AVATAR_COLORS[0] };
-const DEFAULT_SETTINGS: Settings = { broker: DEFAULT_BROKER, driveWebId: '', driveNativeId: '' };
+const DEFAULT_SETTINGS: Settings = {
+  broker: DEFAULT_BROKER,
+  driveWebId: '',
+  driveNativeId: '',
+  dataSaver: false,
+};
 const DEFAULT_DRIVE: DriveState = { connected: false, email: null };
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);

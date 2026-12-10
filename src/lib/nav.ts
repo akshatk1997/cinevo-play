@@ -11,7 +11,7 @@ export type TabParamList = {
 
 export type RootParamList = {
   Tabs: undefined;
-  CreateRoom: { tab?: SourceType | 'instant' } | undefined;
+  CreateRoom: { tab?: SourceType } | undefined;
   JoinRoom: { code?: string; pin?: string } | undefined;
   Room: RoomParams;
 };

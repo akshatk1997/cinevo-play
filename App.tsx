@@ -48,11 +48,12 @@ function Tabs(): React.JSX.Element {
         tabBarInactiveTintColor: C.faint,
         tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.3 },
         tabBarStyle: {
-          backgroundColor: 'rgba(12,12,19,0.94)',
+          backgroundColor: 'rgba(10,10,16,0.96)',
           borderTopColor: C.border,
-          height: 62,
-          paddingBottom: 8,
-          paddingTop: 6,
+          borderTopWidth: 1,
+          height: 64,
+          paddingBottom: 9,
+          paddingTop: 7,
         },
       }}
     >

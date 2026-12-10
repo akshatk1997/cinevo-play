@@ -1,10 +1,16 @@
-export type SourceType = 'youtube' | 'drive' | 'url';
+export type SourceType = 'youtube' | 'drive' | 'url' | 'local';
 
 export interface MediaSource {
   type: SourceType;
-  /** youtube -> videoId, drive/url -> direct streaming url */
+  /** youtube -> videoId, drive/url/local -> streaming url or local uri */
   src: string;
   title: string;
+  /** Google Drive file id when type === 'drive' */
+  driveId?: string;
+  /** Local file metadata when type === 'local' */
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
 }
 
 export interface ChatMsg {
@@ -73,6 +79,16 @@ export type WireMsg = (
       kind: 'offer' | 'answer' | 'ice' | 'bye';
       sdp?: string;
       candidate?: RtcIceCandidateInit;
+    }
+  | {
+      t: 'local-rtc';
+      from: string;
+      to?: string;
+      kind: 'ready' | 'need' | 'offer' | 'answer' | 'ice' | 'bye';
+      sdp?: string;
+      candidate?: RtcIceCandidateInit;
+      fileName?: string;
+      fileSize?: number;
     }
   | { t: 'bye'; from: string }
 ) & { pin?: string };

@@ -40,14 +40,19 @@ import {
   fmtTime,
   inviteUrl,
   makeId,
+  parseDriveFileId,
   parseYouTubeId,
   sourceLabel,
 } from '../lib/utils';
+import { resolvePlayableDriveUrl } from '../lib/drive';
 import { Avatar, Badge, Btn, FadeInSection, IconButton, PressScale, Segmented } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import { ReactionsLayer, ReactionBurst } from '../components/ReactionsLayer';
 import { ChatPanel } from '../components/ChatPanel';
 import { YouTubePlayer, YouTubePlayerRef, YTState } from '../components/YouTubePlayer';
+import { DriveEmbedPlayer } from '../components/DriveEmbedPlayer';
+import { LocalVideoPlayer } from '../components/LocalVideoPlayer';
+import { LocalVideoPlayerRef } from '../components/LocalVideoPlayer.types';
 
 type Props = StackScreenProps<'Room'>;
 type Panel = 'chat' | 'people';
@@ -68,7 +73,7 @@ function haptic(): void {
 export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const { code, pin, role: initialRole, source: initialSource } = route.params;
   const isHost = initialRole === 'host';
-  const { profile, settings, upsertRecent } = useSettings();
+  const { profile, settings, setSettings, upsertRecent } = useSettings();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
@@ -100,6 +105,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [copied, setCopied] = useState<string | null>(null);
   const [tapDone, setTapDone] = useState(false);
   const [autoplayMuted, setAutoplayMuted] = useState(false);
+  const [driveMode, setDriveMode] = useState<'direct' | 'embed'>('direct');
+  const [localStatus, setLocalStatus] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>({
     joined: false,
     joining: false,
@@ -132,9 +139,13 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
   const isYT = source?.type === 'youtube';
   const ytId = isYT && source ? parseYouTubeId(source.src) ?? source.src : null;
+  const isDrive = source?.type === 'drive';
+  const driveId = isDrive && source ? source.driveId ?? parseDriveFileId(source.src) : null;
+  const isLocal = source?.type === 'local';
 
   /* ---------------- media players ---------------- */
   const ytRef = useRef<YouTubePlayerRef | null>(null);
+  const localRef = useRef<LocalVideoPlayerRef | null>(null);
   const voiceRef = useRef<VoiceController | null>(null);
 
   /* ---------------- roster helpers ---------------- */
@@ -177,11 +188,26 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   }, [isHost]);
 
   const initialVideoUri =
-    initialSource && initialSource.type !== 'youtube' ? { uri: initialSource.src } : null;
+    initialSource && initialSource.type !== 'youtube' && initialSource.type !== 'local'
+      ? { uri: initialSource.src }
+      : null;
   const player = useVideoPlayer(initialVideoUri, (p) => {
     p.timeUpdateEventInterval = 0.5;
+    p.bufferOptions = {
+      preferredForwardBufferDuration: settings.dataSaver ? 6 : 20,
+    };
   });
   const playerRef = useRef(player);
+  useEffect(() => {
+    try {
+      player.bufferOptions = {
+        preferredForwardBufferDuration: settings.dataSaver ? 6 : 20,
+      };
+    } catch {
+      /* ignore */
+    }
+  }, [player, settings.dataSaver]);
+
   useEffect(() => {
     playerRef.current = player;
     const subs = [
@@ -195,7 +221,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }),
       player.addListener('playingChange', (e: { isPlaying: boolean }) => {
-        if (isHost && sourceRef.current?.type !== 'youtube') {
+        if (isHost && sourceRef.current?.type !== 'youtube' && sourceRef.current?.type !== 'local') {
           if (Date.now() - lastHostCmdAtRef.current < 500) return;
           if (playingRef.current !== e.isPlaying) {
             playingRef.current = e.isPlaying;
@@ -223,32 +249,65 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             }
           }
         } else if (e.status === 'error') {
-          setVideoError(true);
-          setReady(false);
+          const cur = sourceRef.current;
+          const fid = cur?.type === 'drive' ? cur.driveId ?? parseDriveFileId(cur.src) : null;
+          if (cur?.type === 'drive' && fid) {
+            // Auto-fallback to Google Drive's official embed player when direct stream hits virus-scan/CORS
+            setDriveMode('embed');
+            setVideoError(false);
+            setReady(false);
+          } else {
+            setVideoError(true);
+            setReady(false);
+          }
         }
       }),
     ];
     return () => subs.forEach((s) => s.remove());
   }, [isHost, playExpoVideoSafe, player]);
 
-  // Load (or reload) the video source when the host changes it
+  // Load (or reload) the video source when the host changes it (Drive/direct URL)
   useEffect(() => {
-    if (!source || source.type === 'youtube') return;
+    if (!source || source.type === 'youtube' || source.type === 'local') return;
+    if (source.type === 'drive' && driveMode === 'embed') return;
     let cancelled = false;
     setReady(false);
     setVideoError(false);
     (async () => {
       try {
-        await playerRef.current?.replaceAsync({ uri: source.src });
+        let uriToPlay = source.src;
+        if (source.type === 'drive' && Platform.OS !== 'web') {
+          const fid = source.driveId ?? parseDriveFileId(source.src);
+          if (fid && !source.src.includes('access_token=')) {
+            const resolved = await resolvePlayableDriveUrl(fid);
+            if (!cancelled) {
+              uriToPlay = resolved.streamUrl;
+              if (!resolved.directConfirmed) {
+                setDriveMode('embed');
+                return;
+              }
+            }
+          }
+        }
+        if (!cancelled) {
+          await playerRef.current?.replaceAsync({ uri: uriToPlay });
+        }
       } catch {
-        if (!cancelled) setVideoError(true);
+        if (!cancelled) {
+          const fid = source.type === 'drive' ? source.driveId ?? parseDriveFileId(source.src) : null;
+          if (source.type === 'drive' && fid) {
+            setDriveMode('embed');
+          } else {
+            setVideoError(true);
+          }
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source?.src]);
+  }, [source?.src, driveMode]);
 
   /* position polling for YouTube */
   useEffect(() => {
@@ -287,8 +346,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       }
       return positionRef.current;
     }
+    if (isLocal) {
+      return localRef.current?.getCurrentTime() ?? positionRef.current;
+    }
     return playerRef.current?.currentTime ?? positionRef.current;
-  }, [isYT]);
+  }, [isLocal, isYT]);
 
   /* ---------------- channel & voice ---------------- */
   if (!channelRef.current) channelRef.current = new RoomChannel();
@@ -301,6 +363,10 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     );
   }
   const voice = voiceRef.current;
+
+  useEffect(() => {
+    voice.setDataSaver(settings.dataSaver);
+  }, [settings.dataSaver, voice]);
 
   const publishState = useCallback(async () => {
     const src = sourceRef.current;
@@ -337,6 +403,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       lastHostStateRef.current = { playing: msgPlaying, pos, ts };
       const nextSrc = src ?? sourceRef.current;
       if (src && src.src !== sourceRef.current?.src) {
+        setDriveMode('direct');
         setSource(src);
         setReady(false);
       }
@@ -367,6 +434,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             }).catch(() => {});
           }
         }
+      } else if (nextSrc?.type === 'local') {
+        if (msgPlaying) localRef.current?.play();
+        else localRef.current?.pause();
+      } else if (nextSrc?.type === 'drive' && driveMode === 'embed') {
+        /* Google Drive Embed Player handles playback inside its own frame */
       } else {
         const p = playerRef.current;
         if (p) {
@@ -377,7 +449,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }
     },
-    [playExpoVideoSafe]
+    [driveMode, playExpoVideoSafe]
   );
 
   const handleMessage = useCallback(
@@ -438,6 +510,10 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         case 'voice-state':
         case 'rtc': {
           voice.handleSignal(m);
+          break;
+        }
+        case 'local-rtc': {
+          localRef.current?.handleSignal(m);
           break;
         }
         case 'chat': {
@@ -508,6 +584,9 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         name: profileRef.current.name || 'You',
         color: profileRef.current.color,
       });
+      if (sourceRef.current?.type === 'local') {
+        localRef.current?.requestStreamIfGuest();
+      }
     }
     voice.broadcastStateIfJoined();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -582,6 +661,9 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     if (source.type === 'youtube') {
       if (next) ytRef.current?.playVideo();
       else ytRef.current?.pauseVideo();
+    } else if (source.type === 'local') {
+      if (next) localRef.current?.play();
+      else localRef.current?.pause();
     } else {
       const p = playerRef.current;
       if (p) next ? p.play() : p.pause();
@@ -599,6 +681,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       lastSeekAtRef.current = Date.now();
       if (source.type === 'youtube') {
         ytRef.current?.seekTo(clamped, true);
+      } else if (source.type === 'local') {
+        localRef.current?.seekTo(clamped);
       } else if (playerRef.current) {
         playerRef.current.currentTime = clamped;
       }
@@ -717,6 +801,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               videoId={ytId}
               play={playing}
               isHost={isHost}
+              dataSaver={settings.dataSaver}
               onAutoplayMuted={(mutedNow) => setAutoplayMuted(mutedNow)}
               onChangeState={(s: YTState) => {
                 ytActualStateRef.current = s;
@@ -762,6 +847,58 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                 }
               }}
             />
+          ) : isLocal && source ? (
+            <LocalVideoPlayer
+              ref={localRef}
+              uri={source.src}
+              fileName={source.fileName}
+              fileSize={source.fileSize}
+              width={playerW}
+              height={playerH}
+              isHost={isHost}
+              me={me}
+              dataSaver={settings.dataSaver}
+              sendSignal={(m) => channel.publish(m)}
+              onReady={(dur) => {
+                setReady(true);
+                setVideoError(false);
+                if (dur > 0) {
+                  durationRef.current = dur;
+                  setDuration(dur);
+                }
+              }}
+              onTimeUpdate={(pos, dur) => {
+                positionRef.current = pos;
+                setPosition(pos);
+                if (dur > 0) {
+                  durationRef.current = dur;
+                  setDuration(dur);
+                }
+              }}
+              onPlayingChange={(p) => {
+                if (isHost && Date.now() - lastHostCmdAtRef.current > 500) {
+                  playingRef.current = p;
+                  setPlaying(p);
+                }
+              }}
+              onAutoplayMuted={(m) => setAutoplayMuted(m)}
+              onStreamStatus={(st) => setLocalStatus(st)}
+              onError={() => {
+                setVideoError(true);
+                setReady(false);
+              }}
+            />
+          ) : isDrive && driveId && driveMode === 'embed' ? (
+            <DriveEmbedPlayer
+              fileId={driveId}
+              width={playerW}
+              height={playerH}
+              onReady={() => {
+                setReady(true);
+                setVideoError(false);
+              }}
+              onError={() => setVideoError(true)}
+            />
           ) : source && source.type !== 'youtube' ? (
             <VideoView
               player={player}
@@ -802,15 +939,40 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
           {/* overlays */}
           {source ? (
-            <View style={styles.titleChip} pointerEvents="none">
-              <Ionicons
-                name={source.type === 'youtube' ? 'logo-youtube' : source.type === 'drive' ? 'cloud-outline' : 'play-outline'}
-                size={11}
-                color={C.amber}
-              />
-              <Text style={styles.titleChipText} numberOfLines={1}>
-                {source.title || sourceLabel(source)}
-              </Text>
+            <View style={styles.titleOverlayRow} pointerEvents="box-none">
+              <View style={styles.titleChip} pointerEvents="none">
+                <Ionicons
+                  name={
+                    source.type === 'youtube'
+                      ? 'logo-youtube'
+                      : source.type === 'drive'
+                      ? 'cloud-outline'
+                      : source.type === 'local'
+                      ? 'folder-open-outline'
+                      : 'play-outline'
+                  }
+                  size={11}
+                  color={C.amber}
+                />
+                <Text style={styles.titleChipText} numberOfLines={1}>
+                  {source.title || sourceLabel(source)}
+                </Text>
+              </View>
+              {isDrive && driveId ? (
+                <Pressable
+                  style={styles.modePill}
+                  onPress={() => {
+                    setVideoError(false);
+                    setReady(false);
+                    setDriveMode((m) => (m === 'direct' ? 'embed' : 'direct'));
+                  }}
+                >
+                  <Ionicons name="swap-horizontal" size={11} color={C.sky} />
+                  <Text style={styles.modePillText}>
+                    {driveMode === 'embed' ? 'Drive Player' : 'Direct Sync'}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -833,7 +995,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               <View style={[styles.bufferingBox, { paddingHorizontal: 16 }]}>
                 <Ionicons name="warning-outline" size={20} color={C.red} />
                 <Text style={[styles.bufferingText, { color: C.red }]}>
-                  Couldn't load this video{source?.type === 'drive' ? ' — is the Drive file public?' : ''}
+                  Couldn&apos;t load this video{source?.type === 'drive' ? ' — check Drive sharing settings' : ''}
                 </Text>
               </View>
             </View>
@@ -848,6 +1010,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                 if (isYT) {
                   ytRef.current?.unMute();
                   if (playingRef.current) ytRef.current?.playVideo();
+                } else if (isLocal) {
+                  localRef.current?.unMute();
                 } else if (playerRef.current) {
                   playerRef.current.muted = false;
                   if (playingRef.current) playerRef.current.play();
@@ -897,11 +1061,41 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             />
             <Text style={styles.timeText}>{fmtTime(duration)}</Text>
           </View>
-          <View style={styles.controlCaption}>
-            <Ionicons name={isHost ? 'game-controller-outline' : 'lock-closed-outline'} size={12} color={C.faint} />
-            <Text style={styles.controlCaptionText}>
-              {isHost ? 'You control playback for everyone' : 'Host controls playback · tap play to re-sync'}
-            </Text>
+          <View style={styles.controlFooter}>
+            <View style={styles.controlCaption}>
+              <Ionicons
+                name={
+                  isDrive && driveMode === 'embed'
+                    ? 'cloud-done-outline'
+                    : isHost
+                    ? 'game-controller-outline'
+                    : 'lock-closed-outline'
+                }
+                size={12}
+                color={C.faint}
+              />
+              <Text style={styles.controlCaptionText} numberOfLines={1}>
+                {isDrive && driveMode === 'embed'
+                  ? 'Google Drive Player active · use player controls inside video'
+                  : isLocal && localStatus
+                  ? localStatus
+                  : isHost
+                  ? 'You control playback for everyone'
+                  : 'Host controls playback · tap play to re-sync'}
+              </Text>
+            </View>
+            <PressScale onPress={() => setSettings({ ...settings, dataSaver: !settings.dataSaver })}>
+              <View style={[styles.roomSaverPill, settings.dataSaver && styles.roomSaverPillOn]}>
+                <Ionicons
+                  name={settings.dataSaver ? 'leaf' : 'leaf-outline'}
+                  size={11}
+                  color={settings.dataSaver ? C.green : C.faint}
+                />
+                <Text style={[styles.roomSaverText, settings.dataSaver && { color: C.green }]}>
+                  {settings.dataSaver ? 'Saver ON' : 'Saver'}
+                </Text>
+              </View>
+            </PressScale>
           </View>
         </View>
         </FadeInSection>
@@ -1216,20 +1410,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  titleChip: {
+  titleOverlayRow: {
     position: 'absolute',
     top: 10,
     left: 10,
-    maxWidth: '65%',
+    maxWidth: '68%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  titleChip: {
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0,0,0,0.62)',
     borderRadius: R.pill,
     paddingHorizontal: 10,
     height: 26,
   },
   titleChipText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  modePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(10,16,28,0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(56,189,248,0.45)',
+    borderRadius: R.pill,
+    paddingHorizontal: 9,
+    height: 26,
+  },
+  modePillText: { color: C.sky, fontSize: 10.5, fontWeight: '800' },
   liveBadge: {
     position: 'absolute',
     top: 10,
@@ -1301,14 +1513,36 @@ const styles = StyleSheet.create({
   },
   slider: { flex: 1, height: 34 },
   timeText: { color: C.text, fontSize: 11.5, fontWeight: '800', width: 46, textAlign: 'center' },
-  controlCaption: {
+  controlFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 8,
     marginTop: 2,
   },
-  controlCaptionText: { color: C.faint, fontSize: 11, fontWeight: '600' },
+  controlCaption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  controlCaptionText: { color: C.faint, fontSize: 11, fontWeight: '600', flexShrink: 1 },
+  roomSaverPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    height: 24,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  roomSaverPillOn: {
+    backgroundColor: 'rgba(74,222,156,0.14)',
+    borderColor: 'rgba(74,222,156,0.4)',
+  },
+  roomSaverText: { color: C.faint, fontSize: 10.5, fontWeight: '700' },
   bottomPanel: { flex: 1, gap: 10, paddingBottom: 8 },
   panelBody: { flex: 1 },
   peopleFlex: { flex: 1 },

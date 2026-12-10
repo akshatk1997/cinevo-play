@@ -58,7 +58,15 @@ export function JoinRoomScreen({ navigation, route }: Props): React.JSX.Element 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <ScrollView
           style={styles.flex}
-          contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 40, paddingHorizontal: 20, gap: 16 }}
+          contentContainerStyle={{
+            paddingTop: insets.top + 10,
+            paddingBottom: 40,
+            paddingHorizontal: 20,
+            gap: 16,
+            maxWidth: 752,
+            width: '100%',
+            alignSelf: 'center',
+          }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

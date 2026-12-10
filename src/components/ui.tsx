@@ -14,6 +14,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withDelay,
+  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
@@ -87,6 +88,26 @@ export function FadeInSection({
   }));
 
   return <Animated.View style={[anim, style]}>{children}</Animated.View>;
+}
+
+/* ---------------- Animated Pulse Dot ---------------- */
+export function PulseDot({ color = C.amber, size = 7 }: { color?: string; size?: number }): React.JSX.Element {
+  const pulse = useSharedValue(1);
+  useEffect(() => {
+    pulse.value = withRepeat(withTiming(0.35, { duration: 1100, easing: Easing.inOut(Easing.sin) }), -1, true);
+  }, [pulse]);
+  const anim = useAnimatedStyle(() => ({
+    opacity: pulse.value,
+    transform: [{ scale: 0.9 + pulse.value * 0.2 }],
+  }));
+  return (
+    <Animated.View
+      style={[
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: color },
+        anim,
+      ]}
+    />
+  );
 }
 
 /* ---------------- Button ---------------- */
@@ -208,7 +229,7 @@ export function Card({
   glow,
 }: {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   padded?: boolean;
   glow?: boolean;
 }): React.JSX.Element {
@@ -217,7 +238,10 @@ export function Card({
       style={[
         styles.card,
         padded && { padding: 18 },
-        glow && { borderColor: 'rgba(255,180,55,0.35)', backgroundColor: 'rgba(255,180,55,0.07)' },
+        glow && {
+          borderColor: 'rgba(255,180,55,0.36)',
+          backgroundColor: 'rgba(255,180,55,0.08)',
+        },
         style,
       ]}
     >

@@ -15,6 +15,7 @@ export interface YouTubePlayerProps {
   height: number;
   play: boolean;
   isHost: boolean;
+  dataSaver?: boolean;
   onReady?: () => void;
   onChangeState?: (state: YTState) => void;
   onError?: (err: string) => void;

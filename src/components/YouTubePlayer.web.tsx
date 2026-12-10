@@ -53,7 +53,7 @@ function mapYtCode(code: number): YTState {
 
 export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
   function YouTubePlayer(
-    { videoId, width, height, play, isHost, onReady, onChangeState, onError, onAutoplayMuted },
+    { videoId, width, height, play, isHost, dataSaver, onReady, onChangeState, onError, onAutoplayMuted },
     ref
   ) {
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -182,6 +182,13 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
             onReady: () => {
               if (disposed) return;
               readyRef.current = true;
+              if (dataSaver) {
+                try {
+                  playerRef.current?.setPlaybackQuality?.('small');
+                } catch {
+                  /* ignore */
+                }
+              }
               callbacksRef.current.onReady?.();
               if (playRef.current) {
                 triggerPlayWithFallback();
@@ -231,6 +238,15 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
         /* ignore */
       }
     }, [videoId, play]);
+
+    useEffect(() => {
+      if (!readyRef.current || !playerRef.current) return;
+      try {
+        playerRef.current.setPlaybackQuality?.(dataSaver ? 'small' : 'default');
+      } catch {
+        /* ignore */
+      }
+    }, [dataSaver]);
 
     useEffect(() => {
       if (!readyRef.current || !playerRef.current) return;

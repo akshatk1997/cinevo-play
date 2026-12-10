@@ -28,7 +28,17 @@ export function ActivityScreen({ navigation }: Props): React.JSX.Element {
     <Card style={styles.row}>
       <View style={styles.iconWrap}>
         <Ionicons
-          name={item.sourceType === 'youtube' ? 'logo-youtube' : item.sourceType === 'drive' ? 'cloud-outline' : item.sourceType === 'url' ? 'play-outline' : 'people-outline'}
+          name={
+            item.sourceType === 'youtube'
+              ? 'logo-youtube'
+              : item.sourceType === 'drive'
+              ? 'cloud-outline'
+              : item.sourceType === 'local'
+              ? 'folder-open-outline'
+              : item.sourceType === 'url'
+              ? 'play-outline'
+              : 'people-outline'
+          }
           size={17}
           color={C.amber}
         />
@@ -75,7 +85,14 @@ export function ActivityScreen({ navigation }: Props): React.JSX.Element {
         data={recents}
         renderItem={render}
         keyExtractor={(r) => `${r.code}-${r.at}`}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 30, gap: 12 }}
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingBottom: 30,
+          gap: 12,
+          maxWidth: 752,
+          width: '100%',
+          alignSelf: 'center',
+        }}
         ListEmptyComponent={
           <EmptyState
             icon="time-outline"
@@ -102,6 +119,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    maxWidth: 752,
+    width: '100%',
+    alignSelf: 'center',
   },
   row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   iconWrap: {

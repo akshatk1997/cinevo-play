@@ -35,6 +35,7 @@ export function createVoiceController(
   let joining = false;
   let muted = false;
   let deafened = false;
+  let dataSaver = false;
   let localSpeaking = false;
   let error: string | null = null;
   let localStream: any | null = null;
@@ -80,6 +81,22 @@ export function createVoiceController(
     }
   };
 
+  const applyBitrateToPc = (pc: any): void => {
+    try {
+      const senders = pc.getSenders?.() ?? [];
+      for (const sender of senders) {
+        if (sender.track?.kind !== 'audio') continue;
+        const params = sender.getParameters?.();
+        if (!params) continue;
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        params.encodings[0].maxBitrate = dataSaver ? 24000 : 64000;
+        void sender.setParameters(params).catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
   const applyDeafenToSlot = (slot: NativePeerSlot): void => {
     try {
       const tracks = slot.remoteStream?.getAudioTracks?.() ?? [];
@@ -114,6 +131,7 @@ export function createVoiceController(
       for (const track of localStream.getAudioTracks()) {
         pc.addTrack(track, localStream);
       }
+      applyBitrateToPc(pc);
     } catch {
       /* ignore */
     }
@@ -330,6 +348,13 @@ export function createVoiceController(
     emit();
   };
 
+  const setDataSaver = (enabled: boolean): void => {
+    dataSaver = enabled;
+    for (const slot of conns.values()) {
+      applyBitrateToPc(slot.pc);
+    }
+  };
+
   const broadcastStateIfJoined = (): void => {
     if (!joined) return;
     send({ t: 'voice-state', from: me, joined: true, muted });
@@ -458,6 +483,7 @@ export function createVoiceController(
     leave,
     setMuted,
     setDeafened,
+    setDataSaver,
     broadcastStateIfJoined,
     handleSignal,
     syncParticipants,
