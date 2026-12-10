@@ -31,6 +31,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { C, R, shadow, glowShadow, T } from '../theme';
 import { StackScreenProps } from '../lib/nav';
 import { useSettings } from '../lib/settings';
@@ -117,6 +118,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [videoQuality, setVideoQuality] = useState<'auto' | 'hd1080' | 'hd720' | 'large' | 'medium' | 'small'>('auto');
   const [qualityOpen, setQualityOpen] = useState(false);
   const [friendsExpanded, setFriendsExpanded] = useState(true);
+  const [viewerControls, setViewerControls] = useState(false);
   const playerDomRef = useRef<any>(null);
   const [localStatus, setLocalStatus] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>({
@@ -864,15 +866,33 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       const el = playerDomRef.current as HTMLElement | null;
       if (document.fullscreenElement) {
         void document.exitFullscreen?.().catch(() => {});
+        try {
+          (screen.orientation as any)?.unlock?.();
+        } catch {
+          /* ignore */
+        }
         setIsFullscreen(false);
       } else if (el?.requestFullscreen) {
-        void el.requestFullscreen().catch(() => {});
+        void el.requestFullscreen().then(() => {
+          try {
+            void (screen.orientation as any)?.lock?.('landscape')?.catch?.(() => {});
+          } catch {
+            /* ignore */
+          }
+        }).catch(() => {});
         setIsFullscreen(true);
       } else {
         setIsFullscreen((v) => !v);
       }
     } else {
-      setIsFullscreen((v) => !v);
+      setIsFullscreen((prev) => {
+        const next = !prev;
+        void (next
+          ? ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE)
+          : ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP)
+        ).catch(() => {});
+        return next;
+      });
     }
     haptic();
   }, []);
@@ -1045,8 +1065,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               player={player}
               style={styles.playerFill}
               contentFit="contain"
-              nativeControls={isHost}
-              requiresLinearPlayback={!isHost}
+              nativeControls={isHost || viewerControls}
+              requiresLinearPlayback={!isHost && !viewerControls}
             />
           ) : (
             <View style={styles.waitingBox}>
@@ -1118,10 +1138,6 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           ) : null}
 
           <View style={styles.playerTopRight} pointerEvents="box-none">
-            <View style={styles.liveBadge} pointerEvents="none">
-              <Animated.View style={[styles.liveDotSmall, pulseStyle]} />
-              <Text style={styles.liveBadgeText}>{isHost ? 'YOU HOST' : 'LIVE'}</Text>
-            </View>
             <Pressable
               style={styles.playerCtrlPill}
               onPress={() => setQualityOpen((v) => !v)}
@@ -1191,18 +1207,35 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                   const v: VoicePeerState | undefined = isMe ? undefined : voiceState.peers[p.id];
                   const speaking = isMe ? voiceState.localSpeaking : v?.speaking ?? false;
                   const muted = isMe ? (!voiceState.joined || voiceState.muted) : v?.muted ?? false;
-                  return (
-                    <View key={p.id} style={[styles.friendChip, speaking && styles.friendChipSpeaking]}>
-                      <Avatar name={p.name} color={p.color} size={22} ring={speaking} />
-                      <Text style={styles.friendName} numberOfLines={1}>
+                  const inner = (
+                    <View style={[styles.friendCol, speaking && styles.friendColSpeaking]}>
+                      <View style={styles.friendAvatarWrap}>
+                        <Avatar name={p.name} color={p.color} size={28} ring={speaking} />
+                        {p.isHost ? (
+                          <View style={styles.hostStarBadge}>
+                            <Ionicons name="star" size={9} color="#1D1406" />
+                          </View>
+                        ) : null}
+                        {muted ? (
+                          <View style={styles.mutedDotBadge}>
+                            <Ionicons name="mic-off" size={8} color="#fff" />
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.friendNameBelow} numberOfLines={1}>
                         {isMe ? 'You' : p.name}
                       </Text>
-                      <Ionicons
-                        name={muted ? 'mic-off' : 'mic'}
-                        size={10}
-                        color={muted ? C.red : speaking ? C.green : C.faint}
-                      />
                     </View>
+                  );
+                  return isMe ? (
+                    <Pressable
+                      key={p.id}
+                      onPress={() => (voiceState.joined ? voice.setMuted(!voiceState.muted) : void voice.join())}
+                    >
+                      {inner}
+                    </Pressable>
+                  ) : (
+                    <View key={p.id}>{inner}</View>
                   );
                 })}
               </View>
@@ -1213,28 +1246,6 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                 </Text>
               </Pressable>
             )}
-
-            <Pressable
-              style={[
-                styles.playerMuteBtn,
-                voiceState.joined && !voiceState.muted && styles.playerMuteBtnLive,
-              ]}
-              onPress={() => (voiceState.joined ? voice.setMuted(!voiceState.muted) : void voice.join())}
-            >
-              <Ionicons
-                name={!voiceState.joined || voiceState.muted ? 'mic-off' : 'mic'}
-                size={13}
-                color={!voiceState.joined || voiceState.muted ? C.red : C.green}
-              />
-              <Text
-                style={[
-                  styles.playerMuteText,
-                  { color: !voiceState.joined || voiceState.muted ? C.red : C.green },
-                ]}
-              >
-                {!voiceState.joined || voiceState.muted ? 'Muted' : 'Live'}
-              </Text>
-            </Pressable>
           </View>
 
           {!ready && source && !videoError ? (
@@ -1385,6 +1396,35 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                 </PressScale>
               </>
             )}
+
+            <View style={styles.viewerCtrlRow}>
+              <Text style={[T.small, { flex: 1 }]}>Allow viewers to control playback</Text>
+              <PressScale onPress={() => setViewerControls((v) => !v)}>
+                <View style={[styles.roomSaverPill, viewerControls && styles.roomSaverPillOn]}>
+                  <Text style={[styles.roomSaverText, viewerControls && { color: C.green }]}>
+                    {viewerControls ? 'ON' : 'OFF'}
+                  </Text>
+                </View>
+              </PressScale>
+            </View>
+
+            {source ? (
+              <PressScale
+                onPress={() => {
+                  setSource(null);
+                  sourceRef.current = null;
+                  setPlaying(false);
+                  playingRef.current = false;
+                  setChangeOpen(false);
+                  channel.publish({ t: 'state', from: me, playing: false, pos: 0, ts: Date.now(), src: null });
+                }}
+              >
+                <View style={styles.removeVideoBtn}>
+                  <Ionicons name="trash-outline" size={15} color={C.red} />
+                  <Text style={styles.removeVideoText}>Remove Video</Text>
+                </View>
+              </PressScale>
+            ) : null}
           </Pressable>
         </Pressable>
       </Modal>
@@ -1712,6 +1752,66 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(16,40,28,0.85)',
   },
   friendName: { color: C.text, fontSize: 11, fontWeight: '600', maxWidth: 52 },
+  friendCol: {
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+    borderRadius: R.m,
+    backgroundColor: 'rgba(10,10,16,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    minWidth: 44,
+  },
+  friendColSpeaking: {
+    borderColor: C.green,
+    backgroundColor: 'rgba(16,40,28,0.85)',
+  },
+  friendAvatarWrap: { position: 'relative' },
+  hostStarBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: C.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mutedDotBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -3,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: C.red,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  friendNameBelow: { color: C.text, fontSize: 9.5, fontWeight: '700', maxWidth: 48, textAlign: 'center' },
+  viewerCtrlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+  },
+  removeVideoBtn: {
+    marginTop: 10,
+    height: 40,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(239,68,68,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.35)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  removeVideoText: { color: C.red, fontSize: 13, fontWeight: '700' },
   friendsCollapsedPill: {
     paddingHorizontal: 9,
     height: 26,
