@@ -12,9 +12,11 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Slider from '@react-native-community/slider';
@@ -37,6 +39,7 @@ import { createVoiceController } from '../lib/voice';
 import { VoiceController, VoiceStateSnapshot } from '../lib/voice.types';
 import { ChannelStatus, ChatMsg, MediaSource, Participant, VoicePeerState, WireMsg } from '../lib/types';
 import {
+  driveDirectUrl,
   fmtTime,
   inviteUrl,
   makeId,
@@ -105,13 +108,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [copied, setCopied] = useState<string | null>(null);
   const [tapDone, setTapDone] = useState(false);
   const [autoplayMuted, setAutoplayMuted] = useState(false);
-  const [driveMode, setDriveMode] = useState<'direct' | 'embed'>(() =>
-    Platform.OS === 'web' &&
-    initialSource?.type === 'drive' &&
-    !initialSource.src.includes('access_token=')
-      ? 'embed'
-      : 'direct'
-  );
+  const [driveMode, setDriveMode] = useState<'direct' | 'embed'>('direct');
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [changeTab, setChangeTab] = useState<'youtube' | 'drive' | 'local'>('youtube');
+  const [changeUrl, setChangeUrl] = useState('');
+  const [changeError, setChangeError] = useState<string | null>(null);
   const [localStatus, setLocalStatus] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>({
     joined: false,
@@ -374,6 +375,13 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     voice.setDataSaver(settings.dataSaver);
   }, [settings.dataSaver, voice]);
 
+  useEffect(() => {
+    void voice.join();
+    return () => {
+      voice.leave();
+    };
+  }, [voice]);
+
   const publishState = useCallback(async () => {
     const src = sourceRef.current;
     if (!src) return;
@@ -409,11 +417,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       lastHostStateRef.current = { playing: msgPlaying, pos, ts };
       const nextSrc = src ?? sourceRef.current;
       if (src && src.src !== sourceRef.current?.src) {
-        setDriveMode(
-          Platform.OS === 'web' && src.type === 'drive' && !src.src.includes('access_token=')
-            ? 'embed'
-            : 'direct'
-        );
+        setDriveMode('direct');
         setSource(src);
         setReady(false);
       }
@@ -714,6 +718,82 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     [hostSeek, isHost, source]
   );
 
+  const applyNewSource = useCallback(
+    (nextSrc: MediaSource) => {
+      if (!isHost) return;
+      setDriveMode('direct');
+      setVideoError(false);
+      setReady(false);
+      playingRef.current = false;
+      setPlaying(false);
+      positionRef.current = 0;
+      setPosition(0);
+      durationRef.current = 0;
+      setDuration(0);
+      sourceRef.current = nextSrc;
+      setSource(nextSrc);
+      setChangeOpen(false);
+      setChangeUrl('');
+      setChangeError(null);
+      if (nextSrc.type !== 'youtube' && nextSrc.type !== 'local' && playerRef.current) {
+        try {
+          void playerRef.current.replaceAsync({ uri: nextSrc.src });
+        } catch {
+          /* ignore */
+        }
+      }
+      const now = Date.now();
+      channel.publish({ t: 'state', from: me, playing: false, pos: 0, ts: now, src: nextSrc });
+      haptic();
+    },
+    [channel, isHost, me]
+  );
+
+  const submitChangeVideo = useCallback(() => {
+    const raw = changeUrl.trim();
+    if (!raw) {
+      setChangeError('Paste a video link first.');
+      return;
+    }
+    if (changeTab === 'youtube') {
+      const id = parseYouTubeId(raw);
+      if (!id) {
+        setChangeError('Could not find a valid YouTube video ID.');
+        return;
+      }
+      applyNewSource({ type: 'youtube', src: id, title: 'YouTube Video' });
+    } else if (changeTab === 'drive') {
+      const id = parseDriveFileId(raw);
+      if (!id) {
+        setChangeError('Could not find a valid Google Drive file link.');
+        return;
+      }
+      applyNewSource({ type: 'drive', src: driveDirectUrl(id), driveId: id, title: 'Google Drive Video' });
+    }
+  }, [applyNewSource, changeTab, changeUrl]);
+
+  const pickLocalForRoom = useCallback(async () => {
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['video/*'],
+        copyToCacheDirectory: false,
+        multiple: false,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      applyNewSource({
+        type: 'local',
+        src: asset.uri,
+        fileName: asset.name,
+        fileSize: asset.size,
+        mimeType: asset.mimeType,
+        title: asset.name,
+      });
+    } catch {
+      setChangeError('Could not pick a video file.');
+    }
+  }, [applyNewSource]);
+
   const sendChat = useCallback(
     (text: string) => {
       const msg: ChatMsg = {
@@ -781,7 +861,12 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
       {/* header */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <IconButton icon="chevron-back" onPress={() => leave()} />
+        <PressScale onPress={() => leave()}>
+          <View style={styles.exitBtn}>
+            <Ionicons name="exit-outline" size={14} color={C.red} />
+            <Text style={styles.exitBtnText}>Exit</Text>
+          </View>
+        </PressScale>
         <PressScale onPress={() => void copy(code, 'code')}>
           <View style={styles.codeHeaderPill}>
             <View style={[styles.liveDot, { backgroundColor: status === 'online' ? C.green : C.red }]} />
@@ -789,7 +874,27 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             <Ionicons name="copy-outline" size={13} color={C.amber} style={{ marginLeft: 4 }} />
           </View>
         </PressScale>
-        <IconButton icon="people-outline" badge={participants.length} onPress={() => setInviteOpen(true)} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <PressScale onPress={() => setSettings({ ...settings, dataSaver: !settings.dataSaver })}>
+            <View style={[styles.roomSaverPill, settings.dataSaver && styles.roomSaverPillOn]}>
+              <Ionicons
+                name={settings.dataSaver ? 'leaf' : 'leaf-outline'}
+                size={12}
+                color={settings.dataSaver ? C.green : C.faint}
+              />
+            </View>
+          </PressScale>
+          {isHost ? (
+            <IconButton
+              icon="link-outline"
+              onPress={() => {
+                setChangeError(null);
+                setChangeOpen(true);
+              }}
+            />
+          ) : null}
+          <IconButton icon="people-outline" badge={participants.length} onPress={() => setInviteOpen(true)} />
+        </View>
       </View>
 
       {status !== 'online' ? (
@@ -914,7 +1019,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               player={player}
               style={styles.playerFill}
               contentFit="contain"
-              nativeControls={false}
+              nativeControls={isHost}
               requiresLinearPlayback={!isHost}
             />
           ) : (
@@ -1035,81 +1140,6 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         </View>
         </FadeInSection>
 
-        {/* controls */}
-        <FadeInSection delay={90}>
-        <View style={[styles.controls, shadow(0.3)]}>
-          <View style={styles.controlRow}>
-            <IconButton icon="play-back" onPress={() => skip(-10)} disabled={!isHost || !source} />
-            <PressScale onPress={() => (isHost ? void hostToggle() : resync())}>
-              <LinearGradient
-                colors={[C.amberLight, C.amberDeep]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[styles.playBtn, glowShadow()]}
-              >
-                <Ionicons
-                  name={playing ? 'pause' : 'play'}
-                  size={27}
-                  color="#1D1406"
-                  style={{ marginLeft: playing ? 0 : 3 }}
-                />
-              </LinearGradient>
-            </PressScale>
-            <IconButton icon="play-forward" onPress={() => skip(10)} disabled={!isHost || !source} />
-          </View>
-          <View style={styles.sliderRow} pointerEvents={isHost ? 'auto' : 'none'}>
-            <Text style={styles.timeText}>{fmtTime(position)}</Text>
-            <Slider
-              style={styles.slider}
-              minimumValue={0}
-              maximumValue={sliderMax}
-              value={Math.min(position, sliderMax)}
-              minimumTrackTintColor={C.amber}
-              maximumTrackTintColor="rgba(255,255,255,0.18)"
-              thumbTintColor={C.amber}
-              onSlidingComplete={(v) => hostSeek(v)}
-            />
-            <Text style={styles.timeText}>{fmtTime(duration)}</Text>
-          </View>
-          <View style={styles.controlFooter}>
-            <View style={styles.controlCaption}>
-              <Ionicons
-                name={
-                  isDrive && driveMode === 'embed'
-                    ? 'cloud-done-outline'
-                    : isHost
-                    ? 'game-controller-outline'
-                    : 'lock-closed-outline'
-                }
-                size={12}
-                color={C.faint}
-              />
-              <Text style={styles.controlCaptionText} numberOfLines={1}>
-                {isDrive && driveMode === 'embed'
-                  ? 'Google Drive Player active · use player controls inside video'
-                  : isLocal && localStatus
-                  ? localStatus
-                  : isHost
-                  ? 'You control playback for everyone'
-                  : 'Host controls playback · tap play to re-sync'}
-              </Text>
-            </View>
-            <PressScale onPress={() => setSettings({ ...settings, dataSaver: !settings.dataSaver })}>
-              <View style={[styles.roomSaverPill, settings.dataSaver && styles.roomSaverPillOn]}>
-                <Ionicons
-                  name={settings.dataSaver ? 'leaf' : 'leaf-outline'}
-                  size={11}
-                  color={settings.dataSaver ? C.green : C.faint}
-                />
-                <Text style={[styles.roomSaverText, settings.dataSaver && { color: C.green }]}>
-                  {settings.dataSaver ? 'Saver ON' : 'Saver'}
-                </Text>
-              </View>
-            </PressScale>
-          </View>
-        </View>
-        </FadeInSection>
-
         {/* voice audio chat bar */}
         <FadeInSection delay={120}>
           <VoiceBar
@@ -1192,6 +1222,62 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* change video modal */}
+      <Modal visible={changeOpen} transparent animationType="slide" onRequestClose={() => setChangeOpen(false)}>
+        <Pressable style={styles.modalScrim} onPress={() => setChangeOpen(false)}>
+          <Pressable style={styles.modalSheet}>
+            <View style={styles.modalHandle} />
+            <Text style={T.h2}>Change stream</Text>
+            <Text style={[T.small, { marginTop: 4 }]}>Update the video for everyone without leaving the room.</Text>
+
+            <View style={styles.changeTabRow}>
+              {(['youtube', 'drive', 'local'] as const).map((tab) => (
+                <Pressable
+                  key={tab}
+                  style={[styles.changeTabBtn, changeTab === tab && styles.changeTabActive]}
+                  onPress={() => {
+                    setChangeTab(tab);
+                    setChangeError(null);
+                  }}
+                >
+                  <Text style={[styles.changeTabText, changeTab === tab && { color: '#1D1406' }]}>
+                    {tab === 'youtube' ? 'YouTube' : tab === 'drive' ? 'Drive' : 'Local Play'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {changeTab === 'local' ? (
+              <PressScale onPress={() => void pickLocalForRoom()}>
+                <View style={styles.changeLocalBtn}>
+                  <Ionicons name="cloud-upload-outline" size={18} color="#1D1406" />
+                  <Text style={styles.changeLocalText}>Pick video from device</Text>
+                </View>
+              </PressScale>
+            ) : (
+              <>
+                <TextInput
+                  style={styles.changeInput}
+                  value={changeUrl}
+                  onChangeText={setChangeUrl}
+                  placeholder={changeTab === 'youtube' ? 'Paste YouTube URL or ID' : 'Paste public Google Drive link'}
+                  placeholderTextColor={C.faint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                {changeError ? <Text style={styles.changeErr}>{changeError}</Text> : null}
+                <PressScale onPress={submitChangeVideo}>
+                  <View style={styles.changeLocalBtn}>
+                    <Ionicons name="checkmark-circle-outline" size={18} color="#1D1406" />
+                    <Text style={styles.changeLocalText}>Update Stream</Text>
+                  </View>
+                </PressScale>
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -1219,82 +1305,51 @@ function VoiceBar({
     return voiceState.peers[p.id]?.joined;
   });
 
+  const isConnected = voiceState.joined;
+  const isMuted = !isConnected || voiceState.muted;
+
   return (
-    <View style={[styles.voiceBar, voiceState.joined && styles.voiceBarActive]}>
-      {!voiceState.joined ? (
-        <View style={styles.voiceIdleRow}>
-          <View style={styles.voiceIconWrap}>
-            <Ionicons name="mic-outline" size={16} color={C.amber} />
+    <View style={[styles.voiceBar, isConnected && styles.voiceBarActive]}>
+      <View style={styles.voiceLiveRow}>
+        <View style={styles.voiceSpeakers}>
+          <View style={[styles.voiceIconWrap, isConnected && { backgroundColor: 'rgba(52,211,153,0.14)' }]}>
+            <Ionicons
+              name={isMuted ? 'mic-off' : 'mic'}
+              size={15}
+              color={isConnected ? (isMuted ? C.red : C.green) : C.amber}
+            />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.voiceTitle}>
-              {activeSpeakers.length > 0
-                ? `${activeSpeakers.length} ${activeSpeakers.length === 1 ? 'friend' : 'friends'} in voice chat`
-                : 'Room voice chat'}
+            <Text style={styles.voiceTitle} numberOfLines={1}>
+              {isConnected
+                ? `Voice live · ${activeSpeakers.length || 1} in call`
+                : voiceState.joining
+                ? 'Connecting voice…'
+                : 'Voice ready · tap Unmute'}
             </Text>
             <Text style={styles.voiceSub} numberOfLines={1}>
               {voiceState.error
                 ? voiceState.error
-                : 'Talk live with friends while watching'}
+                : isMuted
+                ? 'Mic muted — friends can still be heard'
+                : 'Mic live — friends hear you'}
             </Text>
           </View>
-          <PressScale onPress={onJoin} disabled={voiceState.joining}>
-            <View style={styles.voiceJoinBtn}>
-              <Ionicons name={voiceState.joining ? 'hourglass-outline' : 'call-outline'} size={14} color="#1D1406" style={{ marginRight: 5 }} />
-              <Text style={styles.voiceJoinText}>{voiceState.joining ? 'Joining…' : 'Join voice'}</Text>
-            </View>
-          </PressScale>
         </View>
-      ) : (
-        <View style={styles.voiceLiveRow}>
-          <View style={styles.voiceSpeakers}>
-            {activeSpeakers.map((p) => {
-              const isMe = p.id === me;
-              const v: VoicePeerState | undefined = isMe ? undefined : voiceState.peers[p.id];
-              const speaking = isMe ? voiceState.localSpeaking : v?.speaking ?? false;
-              const muted = isMe ? voiceState.muted : v?.muted ?? false;
-              return (
-                <View key={p.id} style={[styles.voiceAvatarChip, speaking && styles.voiceAvatarSpeaking]}>
-                  <Avatar name={p.name} color={p.color} size={26} ring={speaking} />
-                  <Text style={styles.voiceChipName} numberOfLines={1}>
-                    {isMe ? 'You' : p.name}
-                  </Text>
-                  <Ionicons
-                    name={muted ? 'mic-off' : 'mic'}
-                    size={11}
-                    color={muted ? C.red : speaking ? C.green : C.faint}
-                  />
-                </View>
-              );
-            })}
+        <PressScale onPress={() => (isConnected ? onToggleMute() : onJoin())}>
+          <View style={[styles.voiceJoinBtn, !isMuted && { backgroundColor: 'rgba(52,211,153,0.18)', borderWidth: 1, borderColor: C.green }]}>
+            <Ionicons
+              name={isMuted ? 'mic-off' : 'mic'}
+              size={14}
+              color={isMuted ? '#1D1406' : C.green}
+              style={{ marginRight: 5 }}
+            />
+            <Text style={[styles.voiceJoinText, !isMuted && { color: C.green }]}>
+              {isMuted ? 'Unmute' : 'Mute'}
+            </Text>
           </View>
-          <View style={styles.voiceControls}>
-            <PressScale onPress={onToggleMute}>
-              <View style={[styles.voiceCtrlBtn, voiceState.muted && styles.voiceCtrlMuted]}>
-                <Ionicons
-                  name={voiceState.muted ? 'mic-off' : 'mic'}
-                  size={16}
-                  color={voiceState.muted ? C.red : C.text}
-                />
-              </View>
-            </PressScale>
-            <PressScale onPress={onToggleDeafen}>
-              <View style={[styles.voiceCtrlBtn, voiceState.deafened && styles.voiceCtrlMuted]}>
-                <Ionicons
-                  name={voiceState.deafened ? 'volume-mute' : 'headset-outline'}
-                  size={16}
-                  color={voiceState.deafened ? C.amber : C.text}
-                />
-              </View>
-            </PressScale>
-            <PressScale onPress={onLeave}>
-              <View style={[styles.voiceCtrlBtn, styles.voiceCtrlLeave]}>
-                <Ionicons name="call" size={15} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
-              </View>
-            </PressScale>
-          </View>
-        </View>
-      )}
+        </PressScale>
+      </View>
     </View>
   );
 }
@@ -1553,6 +1608,53 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(74,222,156,0.4)',
   },
   roomSaverText: { color: C.faint, fontSize: 10.5, fontWeight: '700' },
+  exitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    height: 32,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(239,68,68,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.35)',
+  },
+  exitBtnText: { color: C.red, fontSize: 12, fontWeight: '700' },
+  changeTabRow: { flexDirection: 'row', gap: 8, marginTop: 14, marginBottom: 12 },
+  changeTabBtn: {
+    flex: 1,
+    height: 34,
+    borderRadius: R.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  changeTabActive: { backgroundColor: C.amber, borderColor: C.amber },
+  changeTabText: { color: C.text, fontSize: 12, fontWeight: '700' },
+  changeInput: {
+    height: 44,
+    borderRadius: R.m,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    color: C.text,
+    paddingHorizontal: 12,
+    fontSize: 13,
+    marginBottom: 12,
+  },
+  changeErr: { color: C.red, fontSize: 12, marginBottom: 8 },
+  changeLocalBtn: {
+    height: 44,
+    borderRadius: R.pill,
+    backgroundColor: C.amber,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  changeLocalText: { color: '#1D1406', fontSize: 13.5, fontWeight: '800' },
   bottomPanel: { flex: 1, gap: 10, paddingBottom: 8 },
   panelBody: { flex: 1 },
   peopleFlex: { flex: 1 },

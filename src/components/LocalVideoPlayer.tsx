@@ -102,6 +102,17 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
     }, []);
 
     useEffect(() => {
+      if (isHost) return;
+      sendSignal({ t: 'local-rtc', from: me, kind: 'need' });
+      const timer = setInterval(() => {
+        if (!remoteStreamUrl) {
+          sendSignal({ t: 'local-rtc', from: me, kind: 'need' });
+        }
+      }, 3000);
+      return () => clearInterval(timer);
+    }, [isHost, me, remoteStreamUrl, sendSignal]);
+
+    useEffect(() => {
       return () => closeGuestPc();
     }, [closeGuestPc]);
 
@@ -230,7 +241,7 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
             player={player}
             style={StyleSheet.absoluteFill}
             contentFit="contain"
-            nativeControls={false}
+            nativeControls={isHost}
           />
         </View>
       );
