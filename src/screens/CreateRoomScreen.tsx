@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -59,6 +61,8 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
 
   const [tab, setTab] = useState<Tab>(initialTab);
   const [urlText, setUrlText] = useState('');
+  const [ytBrowserOpen, setYtBrowserOpen] = useState(false);
+  const [ytBrowserUrl, setYtBrowserUrl] = useState('https://m.youtube.com');
   const [title, setTitle] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
   const [pinOn, setPinOn] = useState(false);
@@ -259,6 +263,23 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
                       <Text style={styles.pasteText}>Paste</Text>
                     </View>
                   </PressScale>
+                  {tab === 'youtube' ? (
+                    <PressScale
+                      onPress={() => {
+                        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                          window.open('https://www.youtube.com', '_blank', 'noopener');
+                        } else {
+                          setYtBrowserUrl('https://m.youtube.com');
+                          setYtBrowserOpen(true);
+                        }
+                      }}
+                    >
+                      <View style={styles.ytPlayBtn}>
+                        <Ionicons name="logo-youtube" size={14} color="#FF3B30" style={{ marginRight: 6 }} />
+                        <Text style={styles.ytPlayText}>YouTube Play</Text>
+                      </View>
+                    </PressScale>
+                  ) : null}
                   {urlText && parsed ? (
                     parsed.ok ? (
                       <Badge text="Link looks good" tone="green" dot />
@@ -445,6 +466,45 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {Platform.OS !== 'web' ? (
+        <Modal visible={ytBrowserOpen} animationType="slide" onRequestClose={() => setYtBrowserOpen(false)}>
+          <View style={[styles.root, { paddingTop: insets.top }]}>
+            <View style={styles.ytModalHeader}>
+              <IconButton icon="close" onPress={() => setYtBrowserOpen(false)} />
+              <Text style={T.h3}>YouTube Play</Text>
+              <PressScale
+                onPress={() => {
+                  setUrlText(ytBrowserUrl);
+                  setYtBrowserOpen(false);
+                }}
+              >
+                <View style={styles.ytUseBtn}>
+                  <Text style={styles.ytUseText}>Use Video</Text>
+                </View>
+              </PressScale>
+            </View>
+            {(() => {
+              try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                const { WebView } = require('react-native-webview');
+                return (
+                  <WebView
+                    source={{ uri: 'https://m.youtube.com' }}
+                    style={{ flex: 1, backgroundColor: '#000' }}
+                    allowsInlineMediaPlayback
+                    onNavigationStateChange={(nav: { url?: string }) => {
+                      if (nav?.url) setYtBrowserUrl(nav.url);
+                    }}
+                  />
+                );
+              } catch {
+                return null;
+              }
+            })()}
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -575,4 +635,33 @@ const styles = StyleSheet.create({
   },
   copyText: { color: C.amber, fontWeight: '800', fontSize: 12.5 },
   startWrap: { gap: 10 },
+  ytPlayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    height: 32,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(255,59,48,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,59,48,0.35)',
+  },
+  ytPlayText: { color: C.text, fontWeight: '700', fontSize: 12 },
+  ytModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
+  },
+  ytUseBtn: {
+    paddingHorizontal: 14,
+    height: 34,
+    borderRadius: R.pill,
+    backgroundColor: C.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ytUseText: { color: '#1D1406', fontWeight: '800', fontSize: 12.5 },
 });
