@@ -62,7 +62,47 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
   const [tab, setTab] = useState<Tab>(initialTab);
   const [urlText, setUrlText] = useState('');
   const [ytBrowserOpen, setYtBrowserOpen] = useState(false);
-  const [ytBrowserUrl, setYtBrowserUrl] = useState('https://m.youtube.com');
+  const [ytQuery, setYtQuery] = useState('');
+  const [ytResults, setYtResults] = useState<Array<{ id: string; title: string; uploader: string; thumb: string }>>([]);
+  const [ytSearching, setYtSearching] = useState(false);
+  const [ytSearchErr, setYtSearchErr] = useState<string | null>(null);
+
+  const searchYouTube = async (q: string) => {
+    const query = q.trim();
+    if (!query) return;
+    setYtSearching(true);
+    setYtSearchErr(null);
+    const endpoints = [
+      `https://pipedapi.kavin.rocks/search?q=${encodeURIComponent(query)}&filter=videos`,
+      `https://api.piped.private.coffee/search?q=${encodeURIComponent(query)}&filter=videos`,
+    ];
+    for (const url of endpoints) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = (await res.json()) as { items?: Array<{ url?: string; title?: string; uploaderName?: string; thumbnail?: string }> };
+        const list = (data.items ?? [])
+          .map((item) => {
+            const match = item.url?.match(/v=([a-zA-Z0-9_-]{11})/);
+            if (!match) return null;
+            return {
+              id: match[1],
+              title: item.title || 'YouTube Video',
+              uploader: item.uploaderName || 'YouTube',
+              thumb: item.thumbnail || youTubeThumb(match[1]),
+            };
+          })
+          .filter((x): x is { id: string; title: string; uploader: string; thumb: string } => x !== null);
+        setYtResults(list);
+        setYtSearching(false);
+        return;
+      } catch {
+        /* try next endpoint */
+      }
+    }
+    setYtSearching(false);
+    setYtSearchErr('Search unavailable right now — you can paste any YouTube link directly.');
+  };
   const [title, setTitle] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
   const [pinOn, setPinOn] = useState(false);
@@ -266,12 +306,8 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
                   {tab === 'youtube' ? (
                     <PressScale
                       onPress={() => {
-                        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-                          window.open('https://www.youtube.com', '_blank', 'noopener');
-                        } else {
-                          setYtBrowserUrl('https://m.youtube.com');
-                          setYtBrowserOpen(true);
-                        }
+                        setYtSearchErr(null);
+                        setYtBrowserOpen(true);
                       }}
                     >
                       <View style={styles.ytPlayBtn}>
@@ -467,44 +503,68 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {Platform.OS !== 'web' ? (
-        <Modal visible={ytBrowserOpen} animationType="slide" onRequestClose={() => setYtBrowserOpen(false)}>
-          <View style={[styles.root, { paddingTop: insets.top }]}>
-            <View style={styles.ytModalHeader}>
-              <IconButton icon="close" onPress={() => setYtBrowserOpen(false)} />
-              <Text style={T.h3}>YouTube Play</Text>
-              <PressScale
-                onPress={() => {
-                  setUrlText(ytBrowserUrl);
-                  setYtBrowserOpen(false);
-                }}
-              >
+      <Modal visible={ytBrowserOpen} animationType="slide" onRequestClose={() => setYtBrowserOpen(false)}>
+        <View style={[styles.root, { paddingTop: insets.top }]}>
+          <Backdrop />
+          <View style={styles.ytModalHeader}>
+            <IconButton icon="close" onPress={() => setYtBrowserOpen(false)} />
+            <Text style={T.h3}>YouTube Play</Text>
+            <View style={{ width: 40 }} />
+          </View>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10, maxWidth: 752, width: '100%', alignSelf: 'center', flex: 1 }}>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>
+                <Input
+                  value={ytQuery}
+                  onChangeText={setYtQuery}
+                  placeholder="Search YouTube videos…"
+                  icon="search-outline"
+                  returnKey="search"
+                />
+              </View>
+              <PressScale onPress={() => void searchYouTube(ytQuery)}>
                 <View style={styles.ytUseBtn}>
-                  <Text style={styles.ytUseText}>Use Video</Text>
+                  <Text style={styles.ytUseText}>Search</Text>
                 </View>
               </PressScale>
             </View>
-            {(() => {
-              try {
-                // eslint-disable-next-line @typescript-eslint/no-require-imports
-                const { WebView } = require('react-native-webview');
-                return (
-                  <WebView
-                    source={{ uri: 'https://m.youtube.com' }}
-                    style={{ flex: 1, backgroundColor: '#000' }}
-                    allowsInlineMediaPlayback
-                    onNavigationStateChange={(nav: { url?: string }) => {
-                      if (nav?.url) setYtBrowserUrl(nav.url);
+            {ytSearching ? (
+              <View style={{ alignItems: 'center', paddingTop: 32 }}>
+                <Spinner />
+                <Text style={[T.small, { marginTop: 10 }]}>Searching YouTube…</Text>
+              </View>
+            ) : ytSearchErr ? (
+              <Text style={[T.small, { color: C.red, textAlign: 'center', marginTop: 20 }]}>{ytSearchErr}</Text>
+            ) : (
+              <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 10, paddingBottom: 30 }}>
+                {ytResults.map((item) => (
+                  <PressScale
+                    key={item.id}
+                    onPress={() => {
+                      setUrlText(`https://youtube.com/watch?v=${item.id}`);
+                      if (!title.trim()) setTitle(item.title);
+                      setYtBrowserOpen(false);
                     }}
-                  />
-                );
-              } catch {
-                return null;
-              }
-            })()}
+                  >
+                    <View style={styles.ytResultCard}>
+                      <Image source={{ uri: item.thumb }} style={styles.ytResultThumb} contentFit="cover" />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={[T.h3, { fontSize: 13.5 }]} numberOfLines={2}>
+                          {item.title}
+                        </Text>
+                        <Text style={T.tiny} numberOfLines={1}>
+                          {item.uploader}
+                        </Text>
+                      </View>
+                      <Ionicons name="play-circle" size={24} color={C.amber} />
+                    </View>
+                  </PressScale>
+                ))}
+              </ScrollView>
+            )}
           </View>
-        </Modal>
-      ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -664,4 +724,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   ytUseText: { color: '#1D1406', fontWeight: '800', fontSize: 12.5 },
+  ytResultCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 8,
+    borderRadius: R.m,
+    backgroundColor: C.panelStrong,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  ytResultThumb: { width: 96, height: 54, borderRadius: 8, backgroundColor: '#000' },
 });
