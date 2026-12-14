@@ -41,6 +41,7 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
     const [hasRemoteStream, setHasRemoteStream] = useState(false);
 
     const hostPeersRef = useRef<Map<string, HostPeerSlot>>(new Map());
+    const pendingGuestsRef = useRef<Set<string>>(new Set());
     const guestPcRef = useRef<RTCPeerConnection | null>(null);
     const guestRemoteDescRef = useRef(false);
     const guestPendingIceRef = useRef<RtcIceCandidateInit[]>([]);
@@ -73,7 +74,9 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
     }, [dataSaver, applyBitrateCap]);
 
     const ensureCapturedStream = useCallback((): MediaStream | null => {
-      if (localStreamRef.current) return localStreamRef.current;
+      if (localStreamRef.current && localStreamRef.current.getTracks().length > 0) {
+        return localStreamRef.current;
+      }
       const el = videoRef.current as (HTMLVideoElement & {
         captureStream?: () => MediaStream;
         mozCaptureStream?: () => MediaStream;
@@ -81,7 +84,7 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
       if (!el) return null;
       try {
         const stream = el.captureStream?.() || el.mozCaptureStream?.() || null;
-        if (stream) {
+        if (stream && stream.getTracks().length > 0) {
           localStreamRef.current = stream;
           return stream;
         }
@@ -134,7 +137,11 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
     const sendOfferToGuest = useCallback(
       async (guestId: string) => {
         const stream = ensureCapturedStream();
-        if (!stream || typeof RTCPeerConnection === 'undefined') return;
+        if (!stream || stream.getTracks().length === 0 || typeof RTCPeerConnection === 'undefined') {
+          pendingGuestsRef.current.add(guestId);
+          return;
+        }
+        pendingGuestsRef.current.delete(guestId);
         const old = hostPeersRef.current.get(guestId);
         if (old) {
           try {
@@ -408,7 +415,12 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
           onPlay={() => {
             onPlayingChange?.(true);
             if (isHost) {
-              ensureCapturedStream();
+              const s = ensureCapturedStream();
+              if (s && s.getTracks().length > 0 && pendingGuestsRef.current.size > 0) {
+                const waiting = [...pendingGuestsRef.current];
+                pendingGuestsRef.current.clear();
+                waiting.forEach((gid) => void sendOfferToGuest(gid));
+              }
               sendSignal({ t: 'local-rtc', from: me, kind: 'ready', fileName, fileSize });
             }
           }}
