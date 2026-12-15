@@ -1342,8 +1342,10 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             <View style={styles.buffering}>
               <View style={[styles.bufferingBox, { paddingHorizontal: 16 }]}>
                 <Ionicons name="warning-outline" size={20} color={C.red} />
-                <Text style={[styles.bufferingText, { color: C.red }]}>
-                  Couldn&apos;t load this video{source?.type === 'drive' ? ' — check Drive sharing settings' : ''}
+                <Text style={[styles.bufferingText, { color: C.red, textAlign: 'center' }]}>
+                  {source?.type === 'drive'
+                    ? 'Drive blocked direct browser stream (>100MB or private). Connect Google in Profile or use the Android app.'
+                    : "Couldn't load this video"}
                 </Text>
               </View>
             </View>
