@@ -506,8 +506,16 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       const nextSrc = src ?? sourceRef.current;
       if (src && src.src !== sourceRef.current?.src) {
         setDriveMode('direct');
+        sourceRef.current = src;
         setSource(src);
         setReady(false);
+        if (src.type !== 'youtube' && src.type !== 'local' && playerRef.current) {
+          try {
+            void playerRef.current.replaceAsync({ uri: src.src });
+          } catch {
+            /* ignore */
+          }
+        }
       }
       setWaitingForHost(false);
       const target = msgPlaying ? pos + Math.max(0, (Date.now() - ts) / 1000) : pos;
