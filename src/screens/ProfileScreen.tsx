@@ -248,7 +248,8 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
           </Card>
         </FadeInSection>
 
-        {/* Category: Cloud & Sync */}
+        {/* Category: Cloud & Sync (Web only — Android resolves public Drive directly) */}
+        {Platform.OS === 'web' ? (
         <FadeInSection delay={100}>
           <SectionTitle
             title="Cloud & Sync"
@@ -328,6 +329,7 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
             ) : null}
           </Card>
         </FadeInSection>
+        ) : null}
 
         {/* realtime server */}
         <FadeInSection delay={160}>
