@@ -1821,8 +1821,8 @@ const styles = StyleSheet.create({
   friendsOverlay: {
     position: 'absolute',
     left: 8,
-    right: 110,
     bottom: 8,
+    maxWidth: '58%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
