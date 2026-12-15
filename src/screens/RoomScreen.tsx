@@ -1161,7 +1161,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           <ReactionsLayer bursts={bursts} onDone={(id) => setBursts((prev) => prev.filter((b) => b.id !== id))} />
 
           {/* overlays */}
-          {source ? (
+          {source && !isFullscreen && !isYT ? (
             <View style={styles.titleOverlayRow} pointerEvents="box-none">
               <View style={styles.titleChip} pointerEvents="none">
                 <Ionicons
@@ -1200,25 +1200,27 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           ) : null}
 
           <View style={styles.playerTopRight} pointerEvents="box-none">
-            <Pressable
-              style={styles.playerCtrlPill}
-              onPress={() => setQualityOpen((v) => !v)}
-            >
-              <Ionicons name="options-outline" size={12} color={C.amber} />
-              <Text style={styles.playerCtrlText}>
-                {videoQuality === 'auto'
-                  ? 'Auto'
-                  : videoQuality === 'hd1080'
-                  ? '1080p'
-                  : videoQuality === 'hd720'
-                  ? '720p'
-                  : videoQuality === 'large'
-                  ? '480p'
-                  : videoQuality === 'medium'
-                  ? '360p'
-                  : '240p'}
-              </Text>
-            </Pressable>
+            {!isYT ? (
+              <Pressable
+                style={styles.playerCtrlPill}
+                onPress={() => setQualityOpen((v) => !v)}
+              >
+                <Ionicons name="options-outline" size={12} color={C.amber} />
+                <Text style={styles.playerCtrlText}>
+                  {videoQuality === 'auto'
+                    ? 'Auto'
+                    : videoQuality === 'hd1080'
+                    ? '1080p'
+                    : videoQuality === 'hd720'
+                    ? '720p'
+                    : videoQuality === 'large'
+                    ? '480p'
+                    : videoQuality === 'medium'
+                    ? '360p'
+                    : '240p'}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable style={styles.playerCtrlPill} onPress={toggleFullscreen}>
               <Ionicons name={isFullscreen ? 'contract-outline' : 'expand-outline'} size={13} color={C.text} />
             </Pressable>
