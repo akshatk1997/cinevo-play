@@ -1028,7 +1028,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               onAutoplayMuted={(mutedNow) => setAutoplayMuted(mutedNow)}
               onChangeState={(s: YTState) => {
                 ytActualStateRef.current = s;
-                if (s === 'playing') {
+                if (s === 'playing' || s === 'video cued') {
                   setReady(true);
                   if (isHost && !playingRef.current && Date.now() - lastHostCmdAtRef.current > 500) {
                     playingRef.current = true;
@@ -1821,7 +1821,7 @@ const styles = StyleSheet.create({
   friendsOverlay: {
     position: 'absolute',
     left: 8,
-    right: 8,
+    right: 110,
     bottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
