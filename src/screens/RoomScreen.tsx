@@ -262,6 +262,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     playerRef.current = player;
     const subs = [
       player.addListener('timeUpdate', (e: { currentTime: number }) => {
+        const prevPos = positionRef.current;
         positionRef.current = e.currentTime;
         setPosition(e.currentTime);
         const d = player.duration;
@@ -269,13 +270,45 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           durationRef.current = d;
           setDuration(d);
         }
+        if (
+          isHost &&
+          sourceRef.current &&
+          sourceRef.current.type !== 'youtube' &&
+          sourceRef.current.type !== 'local' &&
+          Date.now() - lastHostCmdAtRef.current > 700 &&
+          Math.abs(e.currentTime - prevPos) > 1.6
+        ) {
+          const now = Date.now();
+          lastHostCmdAtRef.current = now;
+          channel.publish({ t: 'action', from: me, kind: 'seek', pos: e.currentTime, ts: now });
+          channel.publish({
+            t: 'state',
+            from: me,
+            playing: playingRef.current,
+            pos: e.currentTime,
+            ts: now,
+            src: sourceRef.current,
+          });
+        }
       }),
       player.addListener('playingChange', (e: { isPlaying: boolean }) => {
-        if (isHost && sourceRef.current?.type !== 'youtube' && sourceRef.current?.type !== 'local') {
+        if (isHost && sourceRef.current && sourceRef.current.type !== 'youtube' && sourceRef.current.type !== 'local') {
           if (Date.now() - lastHostCmdAtRef.current < 500) return;
           if (playingRef.current !== e.isPlaying) {
             playingRef.current = e.isPlaying;
             setPlaying(e.isPlaying);
+            const now = Date.now();
+            const pos = player.currentTime || positionRef.current || 0;
+            lastHostCmdAtRef.current = now;
+            channel.publish({ t: 'action', from: me, kind: e.isPlaying ? 'play' : 'pause', pos, ts: now });
+            channel.publish({
+              t: 'state',
+              from: me,
+              playing: e.isPlaying,
+              pos,
+              ts: now,
+              src: sourceRef.current,
+            });
           }
         }
       }),
