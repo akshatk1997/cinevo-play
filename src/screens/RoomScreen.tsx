@@ -332,16 +332,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             }
           }
         } else if (e.status === 'error') {
-          const cur = sourceRef.current;
-          const fid = cur?.type === 'drive' ? cur.driveId ?? parseDriveFileId(cur.src) : null;
-          if (cur?.type === 'drive' && fid) {
-            setDriveMode('embed');
-            setVideoError(false);
-            setReady(false);
-          } else {
-            setVideoError(true);
-            setReady(false);
-          }
+          setVideoError(true);
+          setReady(false);
         }
       }),
     ];
