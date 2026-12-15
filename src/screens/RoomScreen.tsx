@@ -332,17 +332,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             }
           }
         } else if (e.status === 'error') {
-          const cur = sourceRef.current;
-          const fid = cur?.type === 'drive' ? cur.driveId ?? parseDriveFileId(cur.src) : null;
-          if (cur?.type === 'drive' && fid) {
-            // Auto-fallback to Google Drive's official embed player when direct stream hits virus-scan/CORS
-            setDriveMode('embed');
-            setVideoError(false);
-            setReady(false);
-          } else {
-            setVideoError(true);
-            setReady(false);
-          }
+          setVideoError(true);
+          setReady(false);
         }
       }),
     ];
@@ -1222,21 +1213,6 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                   {source.title || sourceLabel(source)}
                 </Text>
               </View>
-              {isDrive && driveId ? (
-                <Pressable
-                  style={styles.modePill}
-                  onPress={() => {
-                    setVideoError(false);
-                    setReady(false);
-                    setDriveMode((m) => (m === 'direct' ? 'embed' : 'direct'));
-                  }}
-                >
-                  <Ionicons name="swap-horizontal" size={11} color={C.sky} />
-                  <Text style={styles.modePillText}>
-                    {driveMode === 'embed' ? 'Drive Player' : 'Direct Sync'}
-                  </Text>
-                </Pressable>
-              ) : null}
             </View>
           ) : null}
 
