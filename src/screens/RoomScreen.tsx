@@ -114,6 +114,42 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [changeTab, setChangeTab] = useState<'youtube' | 'drive' | 'local'>('youtube');
   const [changeUrl, setChangeUrl] = useState('');
   const [changeError, setChangeError] = useState<string | null>(null);
+  const [changeYtQuery, setChangeYtQuery] = useState('');
+  const [changeYtResults, setChangeYtResults] = useState<Array<{ id: string; title: string; uploader: string }>>([]);
+  const [changeYtSearching, setChangeYtSearching] = useState(false);
+
+  const searchChangeYouTube = useCallback(async (q: string) => {
+    const query = q.trim();
+    if (!query) return;
+    setChangeYtSearching(true);
+    setChangeError(null);
+    const endpoints = [
+      `https://pipedapi.kavin.rocks/search?q=${encodeURIComponent(query)}&filter=videos`,
+      `https://api.piped.private.coffee/search?q=${encodeURIComponent(query)}&filter=videos`,
+    ];
+    for (const url of endpoints) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = (await res.json()) as { items?: Array<{ url?: string; title?: string; uploaderName?: string }> };
+        const list = (data.items ?? [])
+          .map((item) => {
+            const match = item.url?.match(/v=([a-zA-Z0-9_-]{11})/);
+            if (!match) return null;
+            return { id: match[1], title: item.title || 'YouTube Video', uploader: item.uploaderName || 'YouTube' };
+          })
+          .filter((x): x is { id: string; title: string; uploader: string } => x !== null)
+          .slice(0, 6);
+        setChangeYtResults(list);
+        setChangeYtSearching(false);
+        return;
+      } catch {
+        /* try next */
+      }
+    }
+    setChangeYtSearching(false);
+    setChangeError('Search unavailable — paste a YouTube link above.');
+  }, []);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [videoQuality, setVideoQuality] = useState<'auto' | 'hd1080' | 'hd720' | 'large' | 'medium' | 'small'>('auto');
   const [qualityOpen, setQualityOpen] = useState(false);
@@ -868,7 +904,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const activeH = isFullscreen ? height : playerH;
   const hostOnline = participants.some((p) => p.isHost && p.id !== me);
   const showWaiting = !isHost && (!source || waitingForHost);
-  const showTapHint = Platform.OS === 'web' && !isHost && (autoplayMuted || (playing && !tapDone)) && !!source;
+  const showTapHint = Platform.OS === 'web' && !isHost && autoplayMuted && !!source;
   const sliderMax = duration > 0 ? duration : Math.max(position, 1);
   const voicePeerCount =
     Object.values(voiceState.peers).filter((v) => v.joined).length + (voiceState.joined ? 1 : 0);
@@ -1420,6 +1456,43 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                     <Text style={styles.changeLocalText}>Update Stream</Text>
                   </View>
                 </PressScale>
+                {changeTab === 'youtube' ? (
+                  <View style={{ marginTop: 12, gap: 8 }}>
+                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                      <TextInput
+                        style={[styles.changeInput, { flex: 1, marginBottom: 0 }]}
+                        value={changeYtQuery}
+                        onChangeText={setChangeYtQuery}
+                        placeholder="Or search YouTube…"
+                        placeholderTextColor={C.faint}
+                      />
+                      <PressScale onPress={() => void searchChangeYouTube(changeYtQuery)}>
+                        <View style={styles.changeSearchBtn}>
+                          <Ionicons name="search" size={16} color="#1D1406" />
+                        </View>
+                      </PressScale>
+                    </View>
+                    {changeYtSearching ? (
+                      <Text style={[T.tiny, { textAlign: 'center' }]}>Searching…</Text>
+                    ) : (
+                      changeYtResults.map((item) => (
+                        <Pressable
+                          key={item.id}
+                          style={styles.changeYtRow}
+                          onPress={() => applyNewSource({ type: 'youtube', src: item.id, title: item.title })}
+                        >
+                          <Ionicons name="play-circle" size={18} color={C.amber} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: C.text, fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
+                              {item.title}
+                            </Text>
+                            <Text style={T.tiny} numberOfLines={1}>{item.uploader}</Text>
+                          </View>
+                        </Pressable>
+                      ))
+                    )}
+                  </View>
+                ) : null}
               </>
             )}
 
@@ -2012,6 +2085,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   changeLocalText: { color: '#1D1406', fontSize: 13.5, fontWeight: '800' },
+  changeSearchBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: R.m,
+    backgroundColor: C.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  changeYtRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: R.m,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: C.border,
+  },
   bottomPanel: { flex: 1, gap: 10, paddingBottom: 8 },
   panelBody: { flex: 1 },
   peopleFlex: { flex: 1 },
