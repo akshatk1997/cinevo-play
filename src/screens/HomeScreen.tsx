@@ -101,6 +101,9 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               </View>
             </View>
             <View style={styles.headerRight}>
+              <View style={styles.versionBadge}>
+                <Text style={styles.versionBadgeText}>v1.2.2</Text>
+              </View>
               <PressScale onPress={() => navigation.navigate('Profile')}>
                 <Avatar name={profile.name || 'You'} color={profile.color} size={38} ring />
               </PressScale>
@@ -286,6 +289,15 @@ const styles = StyleSheet.create({
   wordmark: { fontSize: 21, fontWeight: '800', color: C.text, letterSpacing: 0.3 },
   tagline: { fontSize: 10.5, color: C.faint, fontWeight: '700', letterSpacing: 1.5, textTransform: 'uppercase' },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  versionBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(255,180,55,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,55,0.35)',
+  },
+  versionBadgeText: { color: C.amber, fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
   saverPill: {
     flexDirection: 'row',
     alignItems: 'center',
