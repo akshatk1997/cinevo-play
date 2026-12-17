@@ -279,7 +279,7 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
           pc.ontrack = (ev) => {
             const stream = ev.streams?.[0] ?? new MediaStream([ev.track]);
             const el = videoRef.current;
-            if (el) {
+            if (el && el.srcObject !== stream) {
               el.srcObject = stream;
               el.play().catch(() => {
                 el.muted = true;
@@ -390,6 +390,7 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
           ref={videoRef}
           src={isHost ? uri : undefined}
           controls
+          autoPlay={!isHost}
           playsInline
           preload={dataSaver ? 'metadata' : 'auto'}
           style={{
@@ -412,7 +413,7 @@ export const LocalVideoPlayer = forwardRef<LocalVideoPlayerRef, LocalVideoPlayer
             const d = e.currentTarget.duration;
             onTimeUpdate?.(e.currentTarget.currentTime, Number.isFinite(d) ? d : 0);
           }}
-          onPlay={() => {
+          onPlaying={() => {
             onPlayingChange?.(true);
             if (isHost) {
               const s = ensureCapturedStream();
