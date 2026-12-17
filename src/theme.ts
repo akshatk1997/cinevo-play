@@ -2,19 +2,19 @@ import { Platform, TextStyle, ViewStyle } from 'react-native';
 
 /** Cinevo palette — midnight cinema: deep obsidian stage, warm marquee gold, cool sky accents. */
 export const C = {
-  bg: '#050508',
-  bg2: '#0B0B12',
-  bg3: '#13131E',
-  panel: 'rgba(18,18,29,0.76)',
-  panelStrong: 'rgba(255,255,255,0.09)',
-  border: 'rgba(255,255,255,0.085)',
-  borderStrong: 'rgba(255,255,255,0.17)',
+  bg: '#040407',
+  bg2: '#0A0A12',
+  bg3: '#141422',
+  panel: 'rgba(16,16,26,0.82)',
+  panelStrong: 'rgba(255,255,255,0.10)',
+  border: 'rgba(255,255,255,0.10)',
+  borderStrong: 'rgba(255,255,255,0.20)',
   text: '#FAF9F7',
-  sub: '#B8B8C8',
-  faint: '#86869A',
+  sub: '#C2C2D4',
+  faint: '#88889E',
   amber: '#FFB437',
-  amberLight: '#FFD57E',
-  amberDeep: '#FF8438',
+  amberLight: '#FFE08A',
+  amberDeep: '#FF7A2F',
   violet: '#A78BFA',
   sky: '#38BDF8',
   green: '#4ADE9C',
@@ -39,7 +39,7 @@ export const shadow = (a = 0.45): ViewStyle =>
       shadowOffset: { width: 0, height: 14 },
     },
     android: { elevation: 12 },
-    default: {},
+    default: { boxShadow: `0 16px 40px rgba(0,0,0,${a})` } as ViewStyle,
   }) as ViewStyle);
 
 /** Warm glow shadow for gold accents (buttons, play). */
@@ -52,7 +52,7 @@ export const glowShadow = (color = C.amber): ViewStyle =>
       shadowOffset: { width: 0, height: 8 },
     },
     android: { elevation: 9 },
-    default: {},
+    default: { boxShadow: '0 8px 26px rgba(255,180,55,0.28)' } as ViewStyle,
   }) as ViewStyle);
 
 export const AVATAR_COLORS = [
