@@ -101,9 +101,6 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               </View>
             </View>
             <View style={styles.headerRight}>
-              <View style={styles.versionBadge}>
-                <Text style={styles.versionBadgeText}>v1.2.2</Text>
-              </View>
               <PressScale onPress={() => navigation.navigate('Profile')}>
                 <Avatar name={profile.name || 'You'} color={profile.color} size={38} ring />
               </PressScale>
