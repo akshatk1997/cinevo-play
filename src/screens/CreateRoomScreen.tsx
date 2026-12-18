@@ -43,7 +43,7 @@ import { MediaSource, SourceType } from '../lib/types';
 import { ensureAccessToken } from '../lib/google';
 
 type Props = StackScreenProps<'CreateRoom'>;
-type Tab = 'youtube' | 'drive' | 'local' | 'url';
+type Tab = 'youtube' | 'drive' | 'local';
 
 interface PickedLocalVideo {
   uri: string;
@@ -265,7 +265,6 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
               options={[
                 { key: 'youtube', label: 'YouTube', icon: 'logo-youtube' },
                 { key: 'drive', label: 'Drive', icon: 'cloud-outline' },
-                { key: 'url', label: 'IPTV / URL', icon: 'radio-outline' },
                 { key: 'local', label: 'Local Play', icon: 'folder-open-outline' },
               ]}
             />
@@ -276,10 +275,10 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
               <Card style={{ gap: 12 }}>
                 <View style={styles.rowSpread}>
                   <Text style={T.h3}>
-                    {tab === 'youtube' ? 'YouTube link' : tab === 'drive' ? 'Google Drive link' : 'IPTV / Stream URL'}
+                    {tab === 'youtube' ? 'YouTube link' : 'Google Drive link'}
                   </Text>
                   <Badge
-                    text={tab === 'youtube' ? 'No sign-in needed' : tab === 'drive' ? 'Public & Private' : 'HLS · M3U8 · MP4'}
+                    text={tab === 'youtube' ? 'No sign-in needed' : 'Public & Private'}
                     tone={tab === 'youtube' ? 'green' : 'amber'}
                   />
                 </View>
@@ -289,9 +288,7 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
                   placeholder={
                     tab === 'youtube'
                       ? 'https://youtube.com/watch?v=…'
-                      : tab === 'drive'
-                      ? 'https://drive.google.com/file/d/…/view'
-                      : 'https://example.com/live/stream.m3u8'
+                      : 'https://drive.google.com/file/d/…/view'
                   }
                   icon="link-outline"
                   keyboardType="url"
