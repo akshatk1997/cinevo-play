@@ -27,7 +27,7 @@ export const R = { s: 12, m: 18, l: 24, xl: 30, pill: 999 } as const;
 export const GRAD = {
   gold: [C.amberLight, C.amber, C.amberDeep] as const,
   card: ['rgba(255,255,255,0.075)', 'rgba(255,255,255,0.02)'] as const,
-  hero: ['#261C0E', '#11111B', '#08080F'] as const,
+  hero: ['#2A1845', '#131326', '#0A0A14'] as const,
 };
 
 export const shadow = (a = 0.45): ViewStyle =>
