@@ -77,7 +77,7 @@ function haptic(): void {
 export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const { code, pin, role: initialRole, source: initialSource } = route.params;
   const isHost = initialRole === 'host';
-  const { profile, settings, setSettings, upsertRecent } = useSettings();
+  const { profile, settings, setSettings, upsertRecent, removeRecent } = useSettings();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
@@ -467,6 +467,9 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       const doLeave = () => {
         voice.leave();
         if (isHost) channel.publish({ t: 'bye', from: me });
+        if (isHost || participants.length <= 1) {
+          removeRecent(code);
+        }
         setTimeout(() => {
           if (navigation.canGoBack()) {
             navigation.goBack();

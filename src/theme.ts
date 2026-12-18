@@ -43,17 +43,7 @@ export const shadow = (a = 0.45): ViewStyle =>
   }) as ViewStyle);
 
 /** Warm glow shadow for gold accents (buttons, play). */
-export const glowShadow = (color = C.amber): ViewStyle =>
-  (Platform.select({
-    ios: {
-      shadowColor: color,
-      shadowOpacity: 0.48,
-      shadowRadius: 20,
-      shadowOffset: { width: 0, height: 8 },
-    },
-    android: { elevation: 9 },
-    default: { boxShadow: '0 8px 26px rgba(255,180,55,0.28)' } as ViewStyle,
-  }) as ViewStyle);
+export const glowShadow = (_color = C.amber): ViewStyle => ({});
 
 export const AVATAR_COLORS = [
   '#FFD37A', '#FF8A3D', '#F472B6', '#A78BFA',
