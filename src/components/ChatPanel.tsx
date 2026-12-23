@@ -5,7 +5,6 @@ import {
   ListRenderItem,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,14 +16,7 @@ import { C, R } from '../theme';
 import { ChatMsg } from '../lib/types';
 
 const QUICK = ['❤️', '😂', '🔥', '😮', '👏', '🍿'];
-const GIFS = [
-  { label: 'Laugh', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
-  { label: 'Love', url: 'https://media.giphy.com/media/l4pTdcifPZLpDjL1e/giphy.gif' },
-  { label: 'Fire', url: 'https://media.giphy.com/media/3o7abB06u9bNzA8lu8/giphy.gif' },
-  { label: 'Clap', url: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif' },
-  { label: 'Shocked', url: 'https://media.giphy.com/media/l3q2K5jinAlChoCLS/giphy.gif' },
-  { label: 'Party', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
-];
+const GIF_URL_RE = /(https?:\/\/\S+?(?:\.gif(?:\?\S*)?|media\.tenor\.com\/\S+|c\.tenor\.com\/\S+|media\d*\.giphy\.com\/\S+))/i;
 
 export function ChatPanel({
   messages,
@@ -37,45 +29,18 @@ export function ChatPanel({
 }): React.JSX.Element {
   const [text, setText] = useState('');
   const [showQuick, setShowQuick] = useState(false);
-  const [showGifs, setShowGifs] = useState(false);
-  const [gifQuery, setGifQuery] = useState('');
-  const [gifList, setGifList] = useState<Array<{ label: string; url: string }>>(GIFS);
-  const [gifLoading, setGifLoading] = useState(false);
-
-  const searchGifs = useCallback(async (q: string) => {
-    const query = q.trim();
-    setGifLoading(true);
-    try {
-      const endpoint = query
-        ? `https://g.tenor.com/v1/search?q=${encodeURIComponent(query)}&key=LIVDSRZULELA&limit=18&media_filter=minimal`
-        : `https://g.tenor.com/v1/trending?key=LIVDSRZULELA&limit=18&media_filter=minimal`;
-      const res = await fetch(endpoint);
-      if (res.ok) {
-        const data = (await res.json()) as {
-          results?: Array<{ content_description?: string; media?: Array<{ tinygif?: { url?: string }; gif?: { url?: string } }> }>;
-        };
-        const items = (data.results ?? [])
-          .map((r) => {
-            const url = r.media?.[0]?.tinygif?.url || r.media?.[0]?.gif?.url;
-            if (!url) return null;
-            return { label: r.content_description || 'GIF', url };
-          })
-          .filter((x): x is { label: string; url: string } => x !== null);
-        if (items.length > 0) {
-          setGifList(items);
-        }
-      }
-    } catch {
-      /* keep fallback GIFS */
-    } finally {
-      setGifLoading(false);
-    }
-  }, []);
 
   const send = useCallback(() => {
     const t = text.trim();
     if (!t) return;
-    onSend(t);
+    const match = t.match(GIF_URL_RE);
+    if (match) {
+      const gifUrl = match[1];
+      const rest = t.replace(match[1], '').trim();
+      onSend(rest, gifUrl);
+    } else {
+      onSend(t);
+    }
     setText('');
   }, [text, onSend]);
 
@@ -119,64 +84,9 @@ export function ChatPanel({
           ))}
         </View>
       ) : null}
-      {showGifs ? (
-        <View style={styles.gifDrawer}>
-          <View style={styles.gifSearchRow}>
-            <TextInput
-              value={gifQuery}
-              onChangeText={setGifQuery}
-              placeholder="Search GIFs…"
-              placeholderTextColor={C.faint}
-              style={styles.gifSearchInput}
-              returnKeyType="search"
-              onSubmitEditing={() => void searchGifs(gifQuery)}
-            />
-            <Pressable style={styles.gifSearchBtn} onPress={() => void searchGifs(gifQuery)}>
-              <Ionicons name="search" size={16} color="#1D1406" />
-            </Pressable>
-          </View>
-          {gifLoading ? (
-            <Text style={[styles.gifLabel, { textAlign: 'center', paddingVertical: 14 }]}>Loading GIFs…</Text>
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.gifBar} contentContainerStyle={{ gap: 8, paddingHorizontal: 4 }}>
-              {gifList.map((g, idx) => (
-                <Pressable
-                  key={`${g.url}-${idx}`}
-                  style={styles.gifCard}
-                  onPress={() => {
-                    onSend('', g.url);
-                    setShowGifs(false);
-                  }}
-                >
-                  <Image source={{ uri: g.url }} style={styles.gifThumb} contentFit="cover" />
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-        </View>
-      ) : null}
       <View style={styles.inputRow}>
-        <Pressable
-          style={styles.round}
-          onPress={() => {
-            setShowQuick((v) => !v);
-            setShowGifs(false);
-          }}
-        >
+        <Pressable style={styles.round} onPress={() => setShowQuick((v) => !v)}>
           <Ionicons name={showQuick ? 'close' : 'happy-outline'} size={20} color={showQuick ? C.amber : C.sub} />
-        </Pressable>
-        <Pressable
-          style={styles.round}
-          onPress={() => {
-            const next = !showGifs;
-            setShowGifs(next);
-            setShowQuick(false);
-            if (next && gifList.length <= GIFS.length) {
-              void searchGifs('');
-            }
-          }}
-        >
-          <Text style={{ color: showGifs ? C.amber : C.sub, fontSize: 11, fontWeight: '800' }}>GIF</Text>
         </Pressable>
         <TextInput
           value={text}
