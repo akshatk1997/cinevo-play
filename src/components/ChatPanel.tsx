@@ -38,6 +38,39 @@ export function ChatPanel({
   const [text, setText] = useState('');
   const [showQuick, setShowQuick] = useState(false);
   const [showGifs, setShowGifs] = useState(false);
+  const [gifQuery, setGifQuery] = useState('');
+  const [gifList, setGifList] = useState<Array<{ label: string; url: string }>>(GIFS);
+  const [gifLoading, setGifLoading] = useState(false);
+
+  const searchGifs = useCallback(async (q: string) => {
+    const query = q.trim();
+    setGifLoading(true);
+    try {
+      const endpoint = query
+        ? `https://g.tenor.com/v1/search?q=${encodeURIComponent(query)}&key=LIVDSRZULELA&limit=18&media_filter=minimal`
+        : `https://g.tenor.com/v1/trending?key=LIVDSRZULELA&limit=18&media_filter=minimal`;
+      const res = await fetch(endpoint);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          results?: Array<{ content_description?: string; media?: Array<{ tinygif?: { url?: string }; gif?: { url?: string } }> }>;
+        };
+        const items = (data.results ?? [])
+          .map((r) => {
+            const url = r.media?.[0]?.tinygif?.url || r.media?.[0]?.gif?.url;
+            if (!url) return null;
+            return { label: r.content_description || 'GIF', url };
+          })
+          .filter((x): x is { label: string; url: string } => x !== null);
+        if (items.length > 0) {
+          setGifList(items);
+        }
+      }
+    } catch {
+      /* keep fallback GIFS */
+    } finally {
+      setGifLoading(false);
+    }
+  }, []);
 
   const send = useCallback(() => {
     const t = text.trim();
@@ -87,21 +120,40 @@ export function ChatPanel({
         </View>
       ) : null}
       {showGifs ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.gifBar} contentContainerStyle={{ gap: 8, paddingHorizontal: 4 }}>
-          {GIFS.map((g) => (
-            <Pressable
-              key={g.label}
-              style={styles.gifCard}
-              onPress={() => {
-                onSend('', g.url);
-                setShowGifs(false);
-              }}
-            >
-              <Image source={{ uri: g.url }} style={styles.gifThumb} contentFit="cover" />
-              <Text style={styles.gifLabel}>{g.label}</Text>
+        <View style={styles.gifDrawer}>
+          <View style={styles.gifSearchRow}>
+            <TextInput
+              value={gifQuery}
+              onChangeText={setGifQuery}
+              placeholder="Search GIFs…"
+              placeholderTextColor={C.faint}
+              style={styles.gifSearchInput}
+              returnKeyType="search"
+              onSubmitEditing={() => void searchGifs(gifQuery)}
+            />
+            <Pressable style={styles.gifSearchBtn} onPress={() => void searchGifs(gifQuery)}>
+              <Ionicons name="search" size={16} color="#1D1406" />
             </Pressable>
-          ))}
-        </ScrollView>
+          </View>
+          {gifLoading ? (
+            <Text style={[styles.gifLabel, { textAlign: 'center', paddingVertical: 14 }]}>Loading GIFs…</Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.gifBar} contentContainerStyle={{ gap: 8, paddingHorizontal: 4 }}>
+              {gifList.map((g, idx) => (
+                <Pressable
+                  key={`${g.url}-${idx}`}
+                  style={styles.gifCard}
+                  onPress={() => {
+                    onSend('', g.url);
+                    setShowGifs(false);
+                  }}
+                >
+                  <Image source={{ uri: g.url }} style={styles.gifThumb} contentFit="cover" />
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+        </View>
       ) : null}
       <View style={styles.inputRow}>
         <Pressable
@@ -116,8 +168,12 @@ export function ChatPanel({
         <Pressable
           style={styles.round}
           onPress={() => {
-            setShowGifs((v) => !v);
+            const next = !showGifs;
+            setShowGifs(next);
             setShowQuick(false);
+            if (next && gifList.length <= GIFS.length) {
+              void searchGifs('');
+            }
           }}
         >
           <Text style={{ color: showGifs ? C.amber : C.sub, fontSize: 11, fontWeight: '800' }}>GIF</Text>
@@ -240,8 +296,29 @@ const styles = StyleSheet.create({
   time: { fontSize: 10.5, color: C.faint, marginLeft: 8, fontWeight: '600' },
   text: { color: C.text, fontSize: 14.5, lineHeight: 20, fontWeight: '400' },
   chatGif: { width: 170, height: 110, borderRadius: R.m, marginTop: 6, backgroundColor: '#000' },
-  gifBar: { maxHeight: 92, marginBottom: 8 },
+  gifDrawer: { marginBottom: 8, gap: 8 },
+  gifSearchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  gifSearchInput: {
+    flex: 1,
+    height: 36,
+    borderRadius: R.pill,
+    backgroundColor: C.panel,
+    borderWidth: 1,
+    borderColor: C.border,
+    color: C.text,
+    paddingHorizontal: 14,
+    fontSize: 13,
+  },
+  gifSearchBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: C.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gifBar: { maxHeight: 78 },
   gifCard: { alignItems: 'center', gap: 3 },
-  gifThumb: { width: 84, height: 64, borderRadius: R.s, backgroundColor: '#000', borderWidth: 1, borderColor: C.border },
+  gifThumb: { width: 92, height: 70, borderRadius: R.s, backgroundColor: '#000', borderWidth: 1, borderColor: C.border },
   gifLabel: { color: C.sub, fontSize: 10, fontWeight: '700' },
 });
