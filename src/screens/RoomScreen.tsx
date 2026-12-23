@@ -885,17 +885,18 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   }, [applyNewSource]);
 
   const sendChat = useCallback(
-    (text: string) => {
+    (text: string, gifUrl?: string) => {
       const msg: ChatMsg = {
         id: makeId('c'),
         from: me,
         name: profileRef.current.name || 'You',
         color: profileRef.current.color,
         text,
+        gifUrl,
         at: Date.now(),
       };
       setMessages((prev) => [...prev.slice(-149), msg]);
-      channel.publish({ t: 'chat', from: me, id: msg.id, name: msg.name, color: msg.color, text, at: msg.at });
+      channel.publish({ t: 'chat', from: me, id: msg.id, name: msg.name, color: msg.color, text, gifUrl, at: msg.at });
     },
     [channel, me]
   );

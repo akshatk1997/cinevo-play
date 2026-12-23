@@ -5,16 +5,26 @@ import {
   ListRenderItem,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R } from '../theme';
 import { ChatMsg } from '../lib/types';
 
 const QUICK = ['❤️', '😂', '🔥', '😮', '👏', '🍿'];
+const GIFS = [
+  { label: 'Laugh', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
+  { label: 'Love', url: 'https://media.giphy.com/media/l4pTdcifPZLpDjL1e/giphy.gif' },
+  { label: 'Fire', url: 'https://media.giphy.com/media/3o7abB06u9bNzA8lu8/giphy.gif' },
+  { label: 'Clap', url: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif' },
+  { label: 'Shocked', url: 'https://media.giphy.com/media/l3q2K5jinAlChoCLS/giphy.gif' },
+  { label: 'Party', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
+];
 
 export function ChatPanel({
   messages,
@@ -22,11 +32,12 @@ export function ChatPanel({
   onReact,
 }: {
   messages: ChatMsg[];
-  onSend: (text: string) => void;
+  onSend: (text: string, gifUrl?: string) => void;
   onReact: (emoji: string) => void;
 }): React.JSX.Element {
   const [text, setText] = useState('');
   const [showQuick, setShowQuick] = useState(false);
+  const [showGifs, setShowGifs] = useState(false);
 
   const send = useCallback(() => {
     const t = text.trim();
@@ -75,9 +86,41 @@ export function ChatPanel({
           ))}
         </View>
       ) : null}
+      {showGifs ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.gifBar} contentContainerStyle={{ gap: 8, paddingHorizontal: 4 }}>
+          {GIFS.map((g) => (
+            <Pressable
+              key={g.label}
+              style={styles.gifCard}
+              onPress={() => {
+                onSend('', g.url);
+                setShowGifs(false);
+              }}
+            >
+              <Image source={{ uri: g.url }} style={styles.gifThumb} contentFit="cover" />
+              <Text style={styles.gifLabel}>{g.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
       <View style={styles.inputRow}>
-        <Pressable style={styles.round} onPress={() => setShowQuick((v) => !v)}>
+        <Pressable
+          style={styles.round}
+          onPress={() => {
+            setShowQuick((v) => !v);
+            setShowGifs(false);
+          }}
+        >
           <Ionicons name={showQuick ? 'close' : 'happy-outline'} size={20} color={showQuick ? C.amber : C.sub} />
+        </Pressable>
+        <Pressable
+          style={styles.round}
+          onPress={() => {
+            setShowGifs((v) => !v);
+            setShowQuick(false);
+          }}
+        >
+          <Text style={{ color: showGifs ? C.amber : C.sub, fontSize: 11, fontWeight: '800' }}>GIF</Text>
         </Pressable>
         <TextInput
           value={text}
@@ -109,7 +152,10 @@ function Bubble({ msg }: { msg: ChatMsg }): React.JSX.Element {
         <Text style={[styles.name, { color: msg.color }]}>{msg.name}</Text>
         <Text style={styles.time}>{time}</Text>
       </View>
-      <Text style={styles.text}>{msg.text}</Text>
+      {msg.gifUrl ? (
+        <Image source={{ uri: msg.gifUrl }} style={styles.chatGif} contentFit="cover" />
+      ) : null}
+      {msg.text ? <Text style={styles.text}>{msg.text}</Text> : null}
     </View>
   );
 }
@@ -193,4 +239,9 @@ const styles = StyleSheet.create({
   name: { fontSize: 12.5, fontWeight: '800' },
   time: { fontSize: 10.5, color: C.faint, marginLeft: 8, fontWeight: '600' },
   text: { color: C.text, fontSize: 14.5, lineHeight: 20, fontWeight: '400' },
+  chatGif: { width: 170, height: 110, borderRadius: R.m, marginTop: 6, backgroundColor: '#000' },
+  gifBar: { maxHeight: 92, marginBottom: 8 },
+  gifCard: { alignItems: 'center', gap: 3 },
+  gifThumb: { width: 84, height: 64, borderRadius: R.s, backgroundColor: '#000', borderWidth: 1, borderColor: C.border },
+  gifLabel: { color: C.sub, fontSize: 10, fontWeight: '700' },
 });

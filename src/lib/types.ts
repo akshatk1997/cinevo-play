@@ -20,6 +20,7 @@ export interface ChatMsg {
   name: string;
   color: string;
   text: string;
+  gifUrl?: string;
   at: number;
 }
 
@@ -70,7 +71,7 @@ export type WireMsg = (
   | { t: 'presence'; from: string; name: string; color: string; isHost: boolean }
   | { t: 'state'; from: string; playing: boolean; pos: number; ts: number; src: MediaSource | null }
   | { t: 'action'; from: string; kind: 'play' | 'pause' | 'seek'; pos: number; ts?: number }
-  | { t: 'chat'; from: string; id: string; name: string; color: string; text: string; at: number }
+  | { t: 'chat'; from: string; id: string; name: string; color: string; text: string; gifUrl?: string; at: number }
   | { t: 'react'; from: string; emoji: string }
   | { t: 'voice-state'; from: string; joined: boolean; muted: boolean }
   | {
