@@ -65,17 +65,21 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
         onError={onError}
         onChangeState={(s: PLAYER_STATES) => onChangeState?.(mapState(s))}
         initialPlayerParams={{
-          preventFullScreen: true,
+          preventFullScreen: false,
           rel: false,
           iv_load_policy: 3,
           color: 'white',
-          controls: isHost ? true : true,
+          controls: true,
         }}
         webViewProps={{
           allowsInlineMediaPlayback: true,
+          allowsFullscreenVideo: true,
           mediaPlaybackRequiresUserAction: false,
           javaScriptEnabled: true,
           domStorageEnabled: true,
+          thirdPartyCookiesEnabled: true,
+          mixedContentMode: 'always',
+          androidLayerType: 'hardware',
           originWhitelist: ['*'],
         }}
       />
