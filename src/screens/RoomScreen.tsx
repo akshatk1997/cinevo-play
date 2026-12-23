@@ -271,7 +271,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           setDuration(d);
         }
         if (
-          isHost &&
+          (isHost || !!sourceRef.current?.viewerControls) &&
           sourceRef.current &&
           sourceRef.current.type !== 'youtube' &&
           sourceRef.current.type !== 'local' &&
@@ -292,7 +292,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }),
       player.addListener('playingChange', (e: { isPlaying: boolean }) => {
-        if (isHost && sourceRef.current && sourceRef.current.type !== 'youtube' && sourceRef.current.type !== 'local') {
+        if ((isHost || !!sourceRef.current?.viewerControls) && sourceRef.current && sourceRef.current.type !== 'youtube' && sourceRef.current.type !== 'local') {
           if (Date.now() - lastHostCmdAtRef.current < 500) return;
           if (playingRef.current !== e.isPlaying) {
             playingRef.current = e.isPlaying;
@@ -1162,8 +1162,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               player={player}
               style={styles.playerFill}
               contentFit="contain"
-              nativeControls={isHost || viewerControls}
-              requiresLinearPlayback={!isHost && !viewerControls}
+              nativeControls={isHost || viewerControls || !!source?.viewerControls}
+              requiresLinearPlayback={!isHost && !viewerControls && !source?.viewerControls}
             />
           ) : (
             <View style={styles.waitingBox}>
@@ -1522,7 +1522,25 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
             <View style={styles.viewerCtrlRow}>
               <Text style={[T.small, { flex: 1 }]}>Allow viewers to control playback</Text>
-              <PressScale onPress={() => setViewerControls((v) => !v)}>
+              <PressScale
+                onPress={() => {
+                  const next = !viewerControls;
+                  setViewerControls(next);
+                  if (sourceRef.current) {
+                    const updated = { ...sourceRef.current, viewerControls: next };
+                    sourceRef.current = updated;
+                    setSource(updated);
+                    channel.publish({
+                      t: 'state',
+                      from: me,
+                      playing: playingRef.current,
+                      pos: positionRef.current,
+                      ts: Date.now(),
+                      src: updated,
+                    });
+                  }
+                }}
+              >
                 <View style={[styles.roomSaverPill, viewerControls && styles.roomSaverPillOn]}>
                   <Text style={[styles.roomSaverText, viewerControls && { color: C.green }]}>
                     {viewerControls ? 'ON' : 'OFF'}

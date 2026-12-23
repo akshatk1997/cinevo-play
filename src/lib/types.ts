@@ -11,6 +11,7 @@ export interface MediaSource {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  viewerControls?: boolean;
 }
 
 export interface ChatMsg {
