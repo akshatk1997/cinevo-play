@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { useFonts } from 'expo-font';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -86,6 +87,12 @@ export default function App(): React.JSX.Element | null {
   // Preload icon fonts — required for icons to render on web
   const [fontsLoaded] = useFonts({ ...Ionicons.font });
   const navRef = useRef<NavigationContainerRef<RootParamList> | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     const handle = (url: string | null): void => {

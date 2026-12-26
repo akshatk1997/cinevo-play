@@ -21,14 +21,12 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
           return (await innerRef.current?.getDuration()) ?? 0;
         },
         playVideo: () => {
-          setPlayOverride(false);
-          setTimeout(() => setPlayOverride(true), 40);
-          setTimeout(() => setPlayOverride(null), 120);
+          setPlayOverride(true);
+          setTimeout(() => setPlayOverride(null), 150);
         },
         pauseVideo: () => {
-          setPlayOverride(true);
-          setTimeout(() => setPlayOverride(false), 40);
-          setTimeout(() => setPlayOverride(null), 120);
+          setPlayOverride(false);
+          setTimeout(() => setPlayOverride(null), 150);
         },
         unMute: () => {
           /* Native WebView handles sound directly */
@@ -61,25 +59,25 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
         width={width}
         videoId={videoId}
         play={effectivePlay}
+        forceAndroidAutoplay
+        useLocalHTML
         onReady={onReady}
         onError={onError}
         onChangeState={(s: PLAYER_STATES) => onChangeState?.(mapState(s))}
         initialPlayerParams={{
-          preventFullScreen: false,
+          preventFullScreen: true,
           rel: false,
           iv_load_policy: 3,
           color: 'white',
-          controls: true,
+          controls: isHost ? true : true,
         }}
         webViewProps={{
           allowsInlineMediaPlayback: true,
-          allowsFullscreenVideo: true,
           mediaPlaybackRequiresUserAction: false,
           javaScriptEnabled: true,
           domStorageEnabled: true,
           thirdPartyCookiesEnabled: true,
           mixedContentMode: 'always',
-          androidLayerType: 'hardware',
           originWhitelist: ['*'],
         }}
       />

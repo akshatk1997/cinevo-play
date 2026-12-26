@@ -61,7 +61,7 @@ import { LocalVideoPlayerRef } from '../components/LocalVideoPlayer.types';
 type Props = StackScreenProps<'Room'>;
 type Panel = 'chat' | 'people';
 
-const SYNC_DRIFT = 2.5; // seconds before forcing a re-seek
+const SYNC_DRIFT = 1.2; // seconds before forcing a re-seek
 const HEARTBEAT_MS = 2000;
 const PRESENCE_MS = 4000;
 const PRUNE_MS = 12000;
@@ -185,6 +185,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const lastHostStateRef = useRef<{ playing: boolean; pos: number; ts: number } | null>(null);
   const ytActualStateRef = useRef<YTState>('unstarted');
   const lastHostCmdAtRef = useRef(0);
+  const lastRemoteSyncAtRef = useRef(0);
+  const lastActionTsRef = useRef(0);
   const lastSeekAtRef = useRef(0);
 
   const isYT = source?.type === 'youtube';
@@ -383,7 +385,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source?.src, driveMode]);
 
-  /* position polling for YouTube */
+  /* position polling & seek sync for YouTube */
   useEffect(() => {
     if (source?.type !== 'youtube') return;
     const iv = setInterval(async () => {
@@ -395,8 +397,31 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           if (t === 0 && Date.now() - lastSeekAtRef.current < 1500 && positionRef.current > 1) {
             return;
           }
+          const prevPos = positionRef.current;
           positionRef.current = t;
           setPosition(t);
+          const canControl = isHost || !!sourceRef.current?.viewerControls;
+          if (
+            canControl &&
+            Math.abs(t - prevPos) > 1.8 &&
+            Date.now() - lastSeekAtRef.current > 1200 &&
+            Date.now() - lastRemoteSyncAtRef.current > 1000 &&
+            Date.now() - lastHostCmdAtRef.current > 700
+          ) {
+            const now = Date.now();
+            lastSeekAtRef.current = now;
+            lastHostCmdAtRef.current = now;
+            lastActionTsRef.current = now;
+            channelRef.current?.publish({ t: 'action', from: me, kind: 'seek', pos: t, ts: now });
+            channelRef.current?.publish({
+              t: 'state',
+              from: me,
+              playing: playingRef.current,
+              pos: t,
+              ts: now,
+              src: sourceRef.current,
+            });
+          }
         }
         const d = await ref.getDuration();
         if (typeof d === 'number' && Number.isFinite(d) && d > 0) {
@@ -408,7 +433,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       }
     }, 500);
     return () => clearInterval(iv);
-  }, [source?.type, ytId]);
+  }, [isHost, me, source?.type, ytId]);
 
   const getPos = useCallback(async (): Promise<number> => {
     if (isYT) {
@@ -493,22 +518,31 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     [channel, isHost, me, navigation, voice]
   );
 
-  /* guest-side sync application */
+  /* remote sync application (guests + host when viewerControls enabled) */
   const applyGuestState = useCallback(
     (msgPlaying: boolean, pos: number, ts: number, src: MediaSource | null, hard: boolean) => {
       lastHostStateRef.current = { playing: msgPlaying, pos, ts };
+      lastRemoteSyncAtRef.current = Date.now();
       const nextSrc = src ?? sourceRef.current;
-      if (src && src.src !== sourceRef.current?.src) {
-        setDriveMode('direct');
-        sourceRef.current = src;
-        setSource(src);
-        setReady(false);
-        if (src.type !== 'youtube' && src.type !== 'local' && playerRef.current) {
-          try {
-            void playerRef.current.replaceAsync({ uri: src.src });
-          } catch {
-            /* ignore */
+      if (src) {
+        if (typeof src.viewerControls === 'boolean') {
+          setViewerControls(src.viewerControls);
+        }
+        if (src.src !== sourceRef.current?.src) {
+          setDriveMode('direct');
+          sourceRef.current = src;
+          setSource(src);
+          setReady(false);
+          if (src.type !== 'youtube' && src.type !== 'local' && playerRef.current) {
+            try {
+              void playerRef.current.replaceAsync({ uri: src.src });
+            } catch {
+              /* ignore */
+            }
           }
+        } else if (src.viewerControls !== sourceRef.current?.viewerControls) {
+          sourceRef.current = src;
+          setSource(src);
         }
       }
       setWaitingForHost(false);
@@ -584,16 +618,26 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           break;
         }
         case 'state': {
-          if (isHost) return;
+          if (m.from === me) return;
+          if (isHost) {
+            if (!sourceRef.current?.viewerControls) return;
+            if (m.ts <= lastActionTsRef.current || m.ts <= lastHostCmdAtRef.current) return;
+          } else {
+            if (sourceRef.current?.viewerControls && m.ts < lastActionTsRef.current) return;
+          }
           gotStateRef.current = true;
           applyGuestState(m.playing, m.pos, m.ts, m.src, false);
           break;
         }
         case 'action': {
-          if (isHost) return;
+          if (m.from === me) return;
+          if (isHost && !sourceRef.current?.viewerControls) return;
           gotStateRef.current = true;
           setWaitingForHost(false);
           const msgTs = m.ts ?? Date.now();
+          lastActionTsRef.current = msgTs;
+          lastRemoteSyncAtRef.current = Date.now();
+          lastHostCmdAtRef.current = Date.now();
           if (m.kind === 'seek') {
             const target = playingRef.current ? m.pos + Math.max(0, (Date.now() - msgTs) / 1000) : m.pos;
             lastHostStateRef.current = { playing: playingRef.current, pos: m.pos, ts: msgTs };
@@ -602,6 +646,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             setPosition(target);
             if (sourceRef.current?.type === 'youtube') {
               ytRef.current?.seekTo(target, true);
+            } else if (sourceRef.current?.type === 'local') {
+              localRef.current?.seekTo(target);
             } else if (playerRef.current) {
               playerRef.current.currentTime = target;
             }
@@ -623,7 +669,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         case 'chat': {
           setMessages((prev) => [
             ...prev.slice(-149),
-            { id: m.id, from: m.from, name: m.name, color: m.color, text: m.text, at: m.at },
+            { id: m.id, from: m.from, name: m.name, color: m.color, text: m.text, gifUrl: m.gifUrl, at: m.at },
           ]);
           break;
         }
@@ -956,6 +1002,36 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (Platform.OS !== 'web') {
+        void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+      }
+    };
+  }, []);
+
+  const toggleViewerControls = useCallback(() => {
+    if (!isHost) return;
+    const next = !viewerControls;
+    setViewerControls(next);
+    if (sourceRef.current) {
+      const updated = { ...sourceRef.current, viewerControls: next };
+      sourceRef.current = updated;
+      setSource(updated);
+      const now = Date.now();
+      lastHostCmdAtRef.current = now;
+      channel.publish({
+        t: 'state',
+        from: me,
+        playing: playingRef.current,
+        pos: positionRef.current,
+        ts: now,
+        src: updated,
+      });
+    }
+    haptic();
+  }, [channel, isHost, me, viewerControls]);
+
   const toggleFullscreen = useCallback(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const el = playerDomRef.current as HTMLElement | null;
@@ -1010,46 +1086,58 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       <Backdrop glow={false} />
 
       {/* header */}
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <IconButton icon="exit-outline" onPress={() => leave()} />
-        <PressScale onPress={() => void copy(code, 'code')}>
-          <View style={styles.codeHeaderPill}>
-            <View style={[styles.liveDot, { backgroundColor: status === 'online' ? C.green : C.red }]} />
-            <Text style={styles.codeHeaderText}>{code}</Text>
-            <Ionicons name="copy-outline" size={13} color={C.amber} style={{ marginLeft: 4 }} />
+      {!isFullscreen ? (
+        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+          <IconButton icon="exit-outline" onPress={() => leave()} />
+          <PressScale onPress={() => void copy(code, 'code')}>
+            <View style={styles.codeHeaderPill}>
+              <View style={[styles.liveDot, { backgroundColor: status === 'online' ? C.green : C.red }]} />
+              <Text style={styles.codeHeaderText}>{code}</Text>
+              <Ionicons name="copy-outline" size={13} color={C.amber} style={{ marginLeft: 4 }} />
+            </View>
+          </PressScale>
+          <View style={styles.headerActions}>
+            {isHost ? (
+              <>
+                <IconButton
+                  icon={viewerControls ? 'game-controller' : 'lock-closed-outline'}
+                  color={viewerControls ? C.amber : C.text}
+                  style={
+                    viewerControls
+                      ? { borderColor: 'rgba(255,180,55,0.45)', backgroundColor: 'rgba(255,180,55,0.14)' }
+                      : undefined
+                  }
+                  onPress={toggleViewerControls}
+                />
+                <IconButton
+                  icon="link-outline"
+                  onPress={() => {
+                    setChangeError(null);
+                    setChangeOpen(true);
+                  }}
+                />
+              </>
+            ) : null}
+            <IconButton icon="people-outline" badge={participants.length} onPress={() => setInviteOpen(true)} />
           </View>
-        </PressScale>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          {isHost ? (
-            <IconButton
-              icon="link-outline"
-              onPress={() => {
-                setChangeError(null);
-                setChangeOpen(true);
-              }}
-            />
-          ) : null}
-          <IconButton icon="people-outline" badge={participants.length} onPress={() => setInviteOpen(true)} />
         </View>
-      </View>
+      ) : null}
 
-      {status !== 'online' ? (
+      {!isFullscreen && status !== 'online' ? (
         <View style={styles.connBar}>
           <Ionicons name="pulse-outline" size={12} color={C.amber} />
           <Text style={styles.connText}>Reconnecting to the room…</Text>
         </View>
       ) : null}
 
-      <View style={styles.body}>
-        {/* player */}
-        <FadeInSection delay={30}>
+      <View style={[styles.body, isFullscreen && styles.bodyFull]}>
+        {/* player (kept outside transform wrappers so native & web fullscreen never clips) */}
         <View
           ref={playerDomRef}
           style={[
             styles.playerCard,
-            { height: activeH, width: activeW },
-            isFullscreen && styles.playerCardFull,
-            shadow(),
+            isFullscreen ? styles.playerCardFull : { height: activeH, width: activeW },
+            !isFullscreen && shadow(),
           ]}
         >
           {isYT && ytId ? (
@@ -1059,39 +1147,53 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
               width={activeW}
               videoId={ytId}
               play={playing}
-              isHost={isHost}
+              isHost={isHost || viewerControls || !!source?.viewerControls}
               dataSaver={settings.dataSaver}
               onAutoplayMuted={(mutedNow) => setAutoplayMuted(mutedNow)}
               onChangeState={(s: YTState) => {
                 ytActualStateRef.current = s;
-                if (s === 'playing' || s === 'video cued') {
+                if (s === 'video cued') {
                   setReady(true);
-                  if (isHost && !playingRef.current && Date.now() - lastHostCmdAtRef.current > 500) {
+                  return;
+                }
+                const canControl = isHost || !!sourceRef.current?.viewerControls;
+                const echoFree =
+                  Date.now() - lastRemoteSyncAtRef.current > 850 &&
+                  Date.now() - lastHostCmdAtRef.current > 450;
+                if (s === 'playing') {
+                  setReady(true);
+                  if (canControl && !playingRef.current && echoFree) {
                     playingRef.current = true;
                     setPlaying(true);
                     void getPos().then((pos) => {
                       const now = Date.now();
+                      lastHostCmdAtRef.current = now;
+                      lastActionTsRef.current = now;
                       channel.publish({ t: 'action', from: me, kind: 'play', pos, ts: now });
                       channel.publish({ t: 'state', from: me, playing: true, pos, ts: now, src: sourceRef.current });
                     });
                   }
                 } else if (s === 'paused') {
                   setReady(true);
-                  if (isHost && playingRef.current && Date.now() - lastHostCmdAtRef.current > 500) {
+                  if (canControl && playingRef.current && echoFree) {
                     playingRef.current = false;
                     setPlaying(false);
                     void getPos().then((pos) => {
                       const now = Date.now();
+                      lastHostCmdAtRef.current = now;
+                      lastActionTsRef.current = now;
                       channel.publish({ t: 'action', from: me, kind: 'pause', pos, ts: now });
                       channel.publish({ t: 'state', from: me, playing: false, pos, ts: now, src: sourceRef.current });
                     });
                   }
                 } else if (s === 'ended') {
-                  if (isHost && playingRef.current) {
+                  if (canControl && playingRef.current) {
                     playingRef.current = false;
                     setPlaying(false);
                     void getPos().then((pos) => {
                       const now = Date.now();
+                      lastHostCmdAtRef.current = now;
+                      lastActionTsRef.current = now;
                       channel.publish({ t: 'action', from: me, kind: 'pause', pos, ts: now });
                       channel.publish({ t: 'state', from: me, playing: false, pos, ts: now, src: sourceRef.current });
                     });
@@ -1135,9 +1237,27 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                 }
               }}
               onPlayingChange={(p) => {
-                if (isHost && Date.now() - lastHostCmdAtRef.current > 500) {
+                const canControl = isHost || !!sourceRef.current?.viewerControls;
+                if (
+                  canControl &&
+                  Date.now() - lastRemoteSyncAtRef.current > 850 &&
+                  Date.now() - lastHostCmdAtRef.current > 450 &&
+                  playingRef.current !== p
+                ) {
                   playingRef.current = p;
                   setPlaying(p);
+                  const now = Date.now();
+                  lastHostCmdAtRef.current = now;
+                  lastActionTsRef.current = now;
+                  channel.publish({ t: 'action', from: me, kind: p ? 'play' : 'pause', pos: positionRef.current, ts: now });
+                  channel.publish({
+                    t: 'state',
+                    from: me,
+                    playing: p,
+                    pos: positionRef.current,
+                    ts: now,
+                    src: sourceRef.current,
+                  });
                 }
               }}
               onAutoplayMuted={(m) => setAutoplayMuted(m)}
@@ -1377,16 +1497,17 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             </Pressable>
           ) : null}
         </View>
-        </FadeInSection>
 
         {/* bottom panel: Chat default */}
-        <FadeInSection delay={150} style={{ flex: 1 }}>
-        <View style={styles.bottomPanel}>
-          <View style={styles.panelBody}>
-            <ChatPanel messages={messages} onSend={sendChat} onReact={sendReact} />
-          </View>
-        </View>
-        </FadeInSection>
+        {!isFullscreen ? (
+          <FadeInSection delay={120} style={{ flex: 1 }}>
+            <View style={styles.bottomPanel}>
+              <View style={styles.panelBody}>
+                <ChatPanel messages={messages} onSend={sendChat} onReact={sendReact} />
+              </View>
+            </View>
+          </FadeInSection>
+        ) : null}
       </View>
 
       {/* invite modal */}
@@ -1714,6 +1835,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingBottom: 10,
+    width: '100%',
+    maxWidth: 752,
+    alignSelf: 'center',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   codeHeaderPill: {
     flexDirection: 'row',
@@ -1722,11 +1851,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,180,55,0.28)',
     borderRadius: R.pill,
-    paddingHorizontal: 18,
-    height: 44,
-    gap: 9,
+    paddingHorizontal: 16,
+    height: 40,
+    gap: 8,
   },
-  codeHeaderText: { color: C.text, fontWeight: '800', fontSize: 15.5, letterSpacing: 4 },
+  codeHeaderText: { color: C.text, fontWeight: '800', fontSize: 15, letterSpacing: 3.5 },
   liveDot: { width: 8, height: 8, borderRadius: 4 },
   liveDotSmall: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.green },
   connBar: {
@@ -1742,6 +1871,7 @@ const styles = StyleSheet.create({
   },
   connText: { color: C.amber, fontSize: 11, fontWeight: '700' },
   body: { flex: 1, paddingHorizontal: 16, paddingTop: 12, gap: 12, width: '100%', maxWidth: 752, alignSelf: 'center' },
+  bodyFull: { paddingHorizontal: 0, paddingTop: 0, maxWidth: undefined, gap: 0 },
   playerCard: {
     borderRadius: R.xl,
     backgroundColor: '#000',
