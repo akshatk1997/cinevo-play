@@ -38,7 +38,6 @@ import {
   sourceLabel,
   youTubeThumb,
 } from '../lib/utils';
-import { resolvePlayableDriveUrl } from '../lib/drive';
 import { MediaSource, SourceType } from '../lib/types';
 import { ensureAccessToken } from '../lib/google';
 
@@ -196,10 +195,10 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
             Platform.OS === 'web' && settings.driveWebId ? settings.driveWebId : settings.driveNativeId;
           token = await ensureAccessToken(clientId);
         }
-        const resolved = await resolvePlayableDriveUrl(parsed.id, token);
+        // Broadcast canonical Drive URL so every guest device resolves its own playable stream without IP/cookie locks.
         source = {
           type: 'drive',
-          src: resolved.streamUrl || driveDirectUrl(parsed.id, token),
+          src: driveDirectUrl(parsed.id, token),
           driveId: parsed.id,
           title: resolvedTitle,
         };

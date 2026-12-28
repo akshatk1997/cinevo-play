@@ -76,24 +76,22 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
       } catch {
         /* ignore */
       }
-      if (!isHostRef.current) {
-        if (autoplayTimerRef.current) clearTimeout(autoplayTimerRef.current);
-        autoplayTimerRef.current = setTimeout(() => {
-          const cur = playerRef.current;
-          if (!cur || !playRef.current || !readyRef.current) return;
-          try {
-            const st = cur.getPlayerState?.();
-            // If browser autoplay policy blocked unmuted playVideo(), mute & start playing in sync
-            if (st !== 1 && st !== 3) {
-              cur.mute?.();
-              cur.playVideo?.();
-              callbacksRef.current.onAutoplayMuted?.(true);
-            }
-          } catch {
-            /* ignore */
+      if (autoplayTimerRef.current) clearTimeout(autoplayTimerRef.current);
+      autoplayTimerRef.current = setTimeout(() => {
+        const cur = playerRef.current;
+        if (!cur || !playRef.current || !readyRef.current) return;
+        try {
+          const st = cur.getPlayerState?.();
+          // If browser autoplay policy blocked unmuted playVideo(), mute & start playing in sync
+          if (st !== 1 && st !== 3) {
+            cur.mute?.();
+            cur.playVideo?.();
+            callbacksRef.current.onAutoplayMuted?.(true);
           }
-        }, 450);
-      }
+        } catch {
+          /* ignore */
+        }
+      }, 600);
     };
 
     useImperativeHandle(
@@ -237,15 +235,17 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
       if (!readyRef.current || !playerRef.current || lastLoadedVideoRef.current === videoId) return;
       lastLoadedVideoRef.current = videoId;
       try {
-        if (play) {
+        if (playRef.current) {
           playerRef.current.loadVideoById({ videoId });
+          triggerPlayWithFallback();
         } else {
           playerRef.current.cueVideoById({ videoId });
         }
       } catch {
         /* ignore */
       }
-    }, [videoId, play]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [videoId]);
 
     useEffect(() => {
       if (!readyRef.current || !playerRef.current) return;

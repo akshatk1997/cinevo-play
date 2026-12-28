@@ -8,6 +8,21 @@ export interface ResolvedDriveMedia {
   directConfirmed: boolean;
 }
 
+const PROBE_TIMEOUT_MS = 8000;
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller?.signal,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function extractDriveConfirmUrl(html: string, fallbackId: string): string | null {
   try {
     const actionMatch = html.match(/action="([^"]+)"/i);
@@ -54,12 +69,13 @@ export async function resolvePlayableDriveUrl(
   }
 
   try {
-    const res = await fetch(initialDirect, {
+    const headers = {
+      Range: 'bytes=0-1023',
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36',
+    };
+    const res = await fetchWithTimeout(initialDirect, {
       method: 'GET',
-      headers: {
-        Range: 'bytes=0-1023',
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36',
-      },
+      headers,
       redirect: 'follow',
     });
 
@@ -76,9 +92,9 @@ export async function resolvePlayableDriveUrl(
       const html = await res.text();
       const confirmedUrl = extractDriveConfirmUrl(html, fileId);
       if (confirmedUrl) {
-        const probe = await fetch(confirmedUrl, {
+        const probe = await fetchWithTimeout(confirmedUrl, {
           method: 'GET',
-          headers: { Range: 'bytes=0-511' },
+          headers: { ...headers, Range: 'bytes=0-511' },
           redirect: 'follow',
         });
         const pct = (probe.headers.get('content-type') || '').toLowerCase();

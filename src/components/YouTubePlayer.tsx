@@ -3,7 +3,7 @@ import YoutubeIframe, { PLAYER_STATES, YoutubeIframeRef } from 'react-native-you
 import { YouTubePlayerProps, YouTubePlayerRef, YTState } from './YouTubePlayer.types';
 
 export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
-  function YouTubePlayer({ videoId, width, height, play, isHost, onReady, onChangeState, onError }, ref) {
+  function YouTubePlayer({ videoId, width, height, play, isHost: _isHost, onReady, onChangeState, onError }, ref) {
     const innerRef = useRef<YoutubeIframeRef | null>(null);
     const [playOverride, setPlayOverride] = useState<boolean | null>(null);
     const effectivePlay = playOverride !== null ? playOverride : play;
@@ -22,11 +22,11 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
         },
         playVideo: () => {
           setPlayOverride(true);
-          setTimeout(() => setPlayOverride(null), 150);
+          setTimeout(() => setPlayOverride(null), 300);
         },
         pauseVideo: () => {
           setPlayOverride(false);
-          setTimeout(() => setPlayOverride(null), 150);
+          setTimeout(() => setPlayOverride(null), 300);
         },
         unMute: () => {
           /* Native WebView handles sound directly */
@@ -59,8 +59,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
         width={width}
         videoId={videoId}
         play={effectivePlay}
-        forceAndroidAutoplay
         useLocalHTML
+        baseUrlOverride="https://akshatk1997.github.io/cinevo-play/"
         onReady={onReady}
         onError={onError}
         onChangeState={(s: PLAYER_STATES) => onChangeState?.(mapState(s))}
@@ -69,7 +69,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
           rel: false,
           iv_load_policy: 3,
           color: 'white',
-          controls: isHost ? true : true,
+          controls: true,
         }}
         webViewProps={{
           allowsInlineMediaPlayback: true,
@@ -78,7 +78,20 @@ export const YouTubePlayer = forwardRef<YouTubePlayerRef, YouTubePlayerProps>(
           domStorageEnabled: true,
           thirdPartyCookiesEnabled: true,
           mixedContentMode: 'always',
+          setSupportMultipleWindows: false,
           originWhitelist: ['*'],
+          onShouldStartLoadWithRequest: (req: { url?: string }) => {
+            const url = req?.url || '';
+            return (
+              url.startsWith('about:') ||
+              url.startsWith('data:') ||
+              url.startsWith('https://akshatk1997.github.io') ||
+              url.startsWith('https://www.youtube.com') ||
+              url.startsWith('https://www.youtube-nocookie.com') ||
+              url.startsWith('https://m.youtube.com') ||
+              url.startsWith('https://youtu.be')
+            );
+          },
         }}
       />
     );

@@ -91,6 +91,8 @@ export type WireMsg = (
       candidate?: RtcIceCandidateInit;
       fileName?: string;
       fileSize?: number;
+      mimeType?: string;
+      mode?: 'stream' | 'transfer';
     }
   | { t: 'bye'; from: string }
 ) & { pin?: string };

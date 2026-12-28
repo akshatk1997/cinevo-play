@@ -30,7 +30,7 @@ export interface RoomMessageHandlers {
 
 export const DEFAULT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
 
-const RELIABLE_TYPES = new Set<OutMsg['t']>(['action', 'state', 'hello', 'bye', 'rtc']);
+const RELIABLE_TYPES = new Set<OutMsg['t']>(['action', 'state', 'hello', 'bye', 'rtc', 'local-rtc']);
 
 /**
  * A room is one MQTT topic on an open-source broker (EMQX / Mosquitto, both free
