@@ -361,19 +361,17 @@ export function ProfileScreen({ navigation }: Props): React.JSX.Element {
         <Card style={{ gap: 10 }}>
           <View style={styles.rowSpread}>
             <Text style={T.h3}>About Cinevo</Text>
-            <Badge text="v1.2.10" tone="violet" />
+            <Badge text="v1.2.11" tone="violet" />
           </View>
           <Text style={T.small}>
-            A cross-platform watch-party app — one codebase for iOS, Android and web. Playback syncs
-            through an open protocol (MQTT over WSS) with the host as the single source of truth.
-            YouTube plays for everyone with zero sign-in; Google Drive private files stream only for
-            connected hosts.
+            A cross-platform watch-party lounge — one codebase for Android and web. Playback syncs
+            through MQTT over WSS with host clock calibration, paired with live WebRTC video & voice chat.
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <Badge text="Expo + React Native" tone="neutral" />
             <Badge text="MQTT / EMQX" tone="green" />
-            <Badge text="YouTube embed" tone="red" />
-            <Badge text="expo-video" tone="violet" />
+            <Badge text="WebRTC Video & Voice" tone="amber" />
+            <Badge text="YouTube + Drive" tone="violet" />
           </View>
         </Card>
         </FadeInSection>

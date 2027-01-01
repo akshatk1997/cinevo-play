@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   interpolate,
@@ -18,10 +18,26 @@ interface FloatingProps {
   onDone: (id: string) => void;
 }
 
+function hashSeed(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
+
 function FloatingEmoji({ item, onDone }: FloatingProps): React.JSX.Element {
-  const left = useMemo(() => 18 + Math.random() * 64, []);
-  const drift = useMemo(() => (Math.random() - 0.5) * 90, []);
-  const scale = useMemo(() => 0.9 + Math.random() * 0.6, []);
+  const { left, drift, scale } = useMemo(() => {
+    const r1 = hashSeed(item.id);
+    const r2 = hashSeed(`${item.id}_d`);
+    const r3 = hashSeed(`${item.id}_s`);
+    return {
+      left: 16 + r1 * 68,
+      drift: (r2 - 0.5) * 86,
+      scale: 0.9 + r3 * 0.55,
+    };
+  }, [item.id]);
   const t = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 

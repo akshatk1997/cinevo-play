@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -9,12 +9,14 @@ import {
   StyleProp,
   ViewStyle,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withRepeat,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
@@ -30,18 +32,15 @@ export function PressScale({
   children: React.ReactNode;
   onPress?: () => void;
   disabled?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }): React.JSX.Element {
   const s = useSharedValue(1);
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
+  const onIn = () => s.set(withSpring(0.96, { damping: 18, stiffness: 320 }));
+  const onOut = () => s.set(withSpring(1, { damping: 16, stiffness: 280 }));
   return (
     <Animated.View style={[anim, style]}>
-      <Pressable
-        onPress={onPress}
-        disabled={disabled}
-        onPressIn={() => (s.value = withTiming(0.96, { duration: 80 }))}
-        onPressOut={() => (s.value = withTiming(1, { duration: 120 }))}
-      >
+      <Pressable onPress={onPress} disabled={disabled} onPressIn={onIn} onPressOut={onOut}>
         {children}
       </Pressable>
     </Animated.View>
@@ -182,8 +181,6 @@ export function Btn({
     </PressScale>
   );
 }
-
-import { LinearGradient } from 'expo-linear-gradient';
 
 function LinearBtn({ colors }: { colors: [string, string] }): React.JSX.Element {
   return <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />;

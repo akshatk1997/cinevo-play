@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useFonts } from 'expo-font';
@@ -47,9 +47,9 @@ function Tabs(): React.JSX.Element {
         headerShown: false,
         tabBarActiveTintColor: C.amber,
         tabBarInactiveTintColor: C.faint,
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.3 },
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.4 },
         tabBarStyle: {
-          backgroundColor: 'rgba(10,10,18,0.92)',
+          backgroundColor: 'rgba(11,12,20,0.96)',
           borderTopColor: 'rgba(255,255,255,0.12)',
           borderTopWidth: 1,
           height: 66,
@@ -62,21 +62,30 @@ function Tabs(): React.JSX.Element {
         name="Home"
         component={HomeScreen}
         options={{
-          tabBarIcon: ({ color, size }) => <Ionicons name="film-outline" size={size} color={color} />,
+          tabBarLabel: 'Lounge',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'film' : 'film-outline'} size={size} color={color} />
+          ),
         }}
       />
       <Tab.Screen
         name="Activity"
         component={ActivityScreen}
         options={{
-          tabBarIcon: ({ color, size }) => <Ionicons name="time-outline" size={size} color={color} />,
+          tabBarLabel: 'Rooms',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'albums' : 'albums-outline'} size={size} color={color} />
+          ),
         }}
       />
       <Tab.Screen
         name="Profile"
         component={ProfileScreen}
         options={{
-          tabBarIcon: ({ color, size }) => <Ionicons name="person-circle-outline" size={size} color={color} />,
+          tabBarLabel: 'You',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'person-circle' : 'person-circle-outline'} size={size} color={color} />
+          ),
         }}
       />
     </Tab.Navigator>
@@ -153,7 +162,3 @@ export default function App(): React.JSX.Element | null {
     </SettingsProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-});

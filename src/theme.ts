@@ -1,17 +1,17 @@
 import { Platform, TextStyle, ViewStyle } from 'react-native';
 
-/** Cinevo palette — midnight cinema: deep obsidian stage, warm marquee gold, cool sky accents. */
+/** Cinevo palette — modern midnight theater: deep obsidian stage, crisp glass rims, warm marquee amber. */
 export const C = {
-  bg: '#040407',
-  bg2: '#0A0A12',
-  bg3: '#141422',
-  panel: 'rgba(16,16,26,0.82)',
-  panelStrong: 'rgba(255,255,255,0.10)',
+  bg: '#05050A',
+  bg2: '#0B0B14',
+  bg3: '#141524',
+  panel: 'rgba(17,18,29,0.86)',
+  panelStrong: 'rgba(255,255,255,0.09)',
   border: 'rgba(255,255,255,0.10)',
   borderStrong: 'rgba(255,255,255,0.20)',
   text: '#FAF9F7',
-  sub: '#C2C2D4',
-  faint: '#88889E',
+  sub: '#C6C7D9',
+  faint: '#8D8FA6',
   amber: '#FFB437',
   amberLight: '#FFE08A',
   amberDeep: '#FF7A2F',
@@ -21,13 +21,14 @@ export const C = {
   red: '#FF6B81',
 };
 
-export const R = { s: 12, m: 18, l: 24, xl: 30, pill: 999 } as const;
+export const R = { s: 12, m: 18, l: 24, xl: 28, pill: 999 } as const;
 
-/** Premium gradients used across surfaces. */
+/** Crisp surface gradients (zero distracting glow blur). */
 export const GRAD = {
   gold: [C.amberLight, C.amber, C.amberDeep] as const,
-  card: ['rgba(255,255,255,0.075)', 'rgba(255,255,255,0.02)'] as const,
-  hero: ['#2A1845', '#131326', '#0A0A14'] as const,
+  card: ['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.02)'] as const,
+  hero: ['#1F1736', '#101224', '#080911'] as const,
+  lounge: ['#14182B', '#0B0C16', '#06070D'] as const,
 };
 
 export const shadow = (a = 0.45): ViewStyle =>

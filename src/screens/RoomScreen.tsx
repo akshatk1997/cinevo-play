@@ -58,7 +58,7 @@ import { ensureAccessToken, fetchDriveFileMeta } from '../lib/google';
 import { Avatar, Badge, Btn, FadeInSection, IconButton, PressScale, Segmented } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import { ReactionsLayer, ReactionBurst } from '../components/ReactionsLayer';
-import { ChatPanel } from '../components/ChatPanel';
+import { ChatPanel, QUICK_REACTIONS } from '../components/ChatPanel';
 import { YouTubePlayer, YouTubePlayerRef, YTState } from '../components/YouTubePlayer';
 import { DriveEmbedPlayer } from '../components/DriveEmbedPlayer';
 import { DriveEmbedPlayerRef } from '../components/DriveEmbedPlayer.types';
@@ -298,21 +298,37 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   }, []);
 
   const playExpoVideoSafe = useCallback((p: ReturnType<typeof useVideoPlayer>) => {
-    try {
-      if (Platform.OS === 'web' && !isHost && !tapDoneRef.current) {
-        p.muted = true;
-        setAutoplayMuted(true);
-      }
-      p.play();
-    } catch {
+    const invokePlay = (inst: ReturnType<typeof useVideoPlayer>, retryMuted: boolean): void => {
       try {
-        p.muted = true;
-        setAutoplayMuted(true);
-        p.play();
+        const res = inst.play() as unknown;
+        if (res && typeof (res as Promise<unknown>).catch === 'function') {
+          (res as Promise<unknown>).catch(() => {
+            if (!retryMuted) return;
+            try {
+              inst.muted = true;
+              setAutoplayMuted(true);
+              invokePlay(inst, false);
+            } catch {
+              /* ignore */
+            }
+          });
+        }
       } catch {
-        /* ignore */
+        if (!retryMuted) return;
+        try {
+          p.muted = true;
+          setAutoplayMuted(true);
+          invokePlay(p, false);
+        } catch {
+          /* ignore */
+        }
       }
+    };
+    if (Platform.OS === 'web' && !isHost && !tapDoneRef.current) {
+      p.muted = true;
+      setAutoplayMuted(true);
     }
+    invokePlay(p, true);
   }, [isHost]);
 
   const initialVideoUri =
@@ -1334,8 +1350,13 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
 
   /* ---------------- derived UI ---------------- */
-  const playerW = Math.min(width - 32, 720);
-  const playerH = Math.min(Math.round((playerW * 9) / 16), Platform.OS === 'web' ? 235 : 215);
+  const isWideTheater = !isFullscreen && width >= 860;
+  const playerW = isWideTheater
+    ? Math.min(Math.round((width - 48) * 0.63), 760)
+    : Math.min(width - 32, 720);
+  const playerH = isWideTheater
+    ? Math.min(Math.round((playerW * 9) / 16), Math.max(280, height - 150))
+    : Math.min(Math.round((playerW * 9) / 16), Platform.OS === 'web' ? 235 : 215);
   const activeW = isFullscreen ? width : playerW;
   const activeH = isFullscreen ? height : playerH;
   const hostOnline = participants.some((p) => p.isHost && p.id !== me);
@@ -1461,13 +1482,18 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
 
       {/* header */}
       {!isFullscreen ? (
-        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <View style={[styles.header, isWideTheater && { maxWidth: 1180 }, { paddingTop: insets.top + 8 }]}>
           <IconButton icon="exit-outline" onPress={() => leave()} />
           <PressScale onPress={() => void copy(code, 'code')}>
-            <View style={styles.codeHeaderPill}>
-              <View style={[styles.liveDot, { backgroundColor: status === 'online' ? C.green : C.red }]} />
-              <Text style={styles.codeHeaderText}>{code}</Text>
-              <Ionicons name="copy-outline" size={13} color={C.amber} style={{ marginLeft: 4 }} />
+            <View style={[styles.codeHeaderPill, copied === 'code' && styles.codeHeaderPillCopied]}>
+              <Animated.View style={[styles.liveDot, { backgroundColor: status === 'online' ? C.green : C.red }, pulseStyle]} />
+              <Text style={styles.codeHeaderText}>{copied === 'code' ? 'COPIED' : code}</Text>
+              <Ionicons
+                name={copied === 'code' ? 'checkmark' : 'copy-outline'}
+                size={13}
+                color={copied === 'code' ? C.green : C.amber}
+                style={{ marginLeft: 4 }}
+              />
             </View>
           </PressScale>
           <View style={styles.headerActions}>
@@ -1504,7 +1530,21 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         </View>
       ) : null}
 
-      <View style={[styles.body, isFullscreen && styles.bodyFull]}>
+      <View
+        style={[
+          styles.body,
+          isWideTheater && styles.bodyWide,
+          isFullscreen && styles.bodyFull,
+        ]}
+      >
+        {/* Theater video stage + quick reaction strip */}
+        <View
+          style={[
+            styles.playerStageWrap,
+            isWideTheater && styles.playerStageWide,
+            isFullscreen && styles.playerStageFull,
+          ]}
+        >
         {/* player (kept outside transform wrappers so native & web fullscreen never clips) */}
         <View
           ref={playerDomRef}
@@ -1722,9 +1762,9 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             <View style={styles.waitingBox}>
               {waitingForHost && !isHost ? (
                 <>
-                  <View style={styles.waitingIcon}>
+                  <Animated.View style={[styles.waitingIcon, pulseStyle]}>
                     <Ionicons name="hourglass-outline" size={24} color={C.amber} />
-                  </View>
+                  </Animated.View>
                   <Text style={[T.h3, { marginTop: 12 }]}>Waiting for the host…</Text>
                   <Text style={[T.small, { marginTop: 6, textAlign: 'center' }]}>
                     {hostOnline
@@ -1734,13 +1774,22 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                 </>
               ) : (
                 <>
-                  <View style={styles.waitingIcon}>
+                  <Animated.View style={[styles.waitingIcon, pulseStyle]}>
                     <Ionicons name="film-outline" size={24} color={C.amber} />
-                  </View>
+                  </Animated.View>
                   <Text style={[T.h3, { marginTop: 12 }]}>Pick something to watch</Text>
                   <Text style={[T.small, { marginTop: 6, textAlign: 'center' }]}>
-                    Leave and start a room with a YouTube or Drive link.
+                    Tap the link button above to stream YouTube, Drive, or Local Play.
                   </Text>
+                  <Pressable
+                    style={styles.waitInviteBtn}
+                    onPress={() => void copy(inviteLink, 'link')}
+                  >
+                    <Ionicons name={copied === 'link' ? 'checkmark' : 'share-social-outline'} size={13} color="#1D1406" />
+                    <Text style={styles.waitInviteText}>
+                      {copied === 'link' ? 'Invite copied' : 'Copy invite link'}
+                    </Text>
+                  </Pressable>
                 </>
               )}
             </View>
@@ -2049,12 +2098,38 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           ) : null}
         </View>
 
-        {/* bottom panel: Chat default */}
+          {!isFullscreen ? (
+            <View style={[styles.loungeDockBar, { width: activeW, alignSelf: 'center' }]}>
+              <View style={styles.loungeReactRow}>
+                {QUICK_REACTIONS.map((emoji) => (
+                  <Pressable key={emoji} style={styles.loungeReactBtn} onPress={() => sendReact(emoji)}>
+                    <Text style={styles.loungeReactEmoji}>{emoji}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {!isHost ? (
+                <Pressable style={styles.loungeSyncBtn} onPress={resync}>
+                  <Ionicons name="sync-outline" size={12} color={C.amber} />
+                  <Text style={styles.loungeSyncText}>Sync</Text>
+                </Pressable>
+              ) : (
+                <Pressable style={styles.loungeSyncBtn} onPress={() => void copy(inviteLink, 'link')}>
+                  <Ionicons name={copied === 'link' ? 'checkmark' : 'link-outline'} size={12} color={copied === 'link' ? C.green : C.amber} />
+                  <Text style={[styles.loungeSyncText, copied === 'link' && { color: C.green }]}>
+                    {copied === 'link' ? 'Copied' : 'Invite'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          ) : null}
+        </View>
+
+        {/* chat panel: below on mobile, docked right in wide theater mode */}
         {!isFullscreen ? (
-          <FadeInSection delay={120} style={{ flex: 1 }}>
-            <View style={styles.bottomPanel}>
+          <FadeInSection delay={90} style={isWideTheater ? styles.chatColWide : { flex: 1 }}>
+            <View style={[styles.bottomPanel, styles.chatCardFrame]}>
               <View style={styles.panelBody}>
-                <ChatPanel messages={messages} onSend={sendChat} onReact={sendReact} />
+                <ChatPanel messages={messages} onSend={sendChat} onReact={sendReact} hideQuickRow />
               </View>
             </View>
           </FadeInSection>
@@ -2426,6 +2501,10 @@ const styles = StyleSheet.create({
     height: 40,
     gap: 8,
   },
+  codeHeaderPillCopied: {
+    borderColor: 'rgba(74,222,156,0.5)',
+    backgroundColor: 'rgba(16,40,28,0.85)',
+  },
   codeHeaderText: { color: C.text, fontWeight: '800', fontSize: 15, letterSpacing: 3.5 },
   liveDot: { width: 8, height: 8, borderRadius: 4 },
   liveDotSmall: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.green },
@@ -2441,8 +2520,72 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   connText: { color: C.amber, fontSize: 11, fontWeight: '700' },
-  body: { flex: 1, paddingHorizontal: 16, paddingTop: 12, gap: 12, width: '100%', maxWidth: 752, alignSelf: 'center' },
+  body: { flex: 1, paddingHorizontal: 16, paddingTop: 10, gap: 10, width: '100%', maxWidth: 752, alignSelf: 'center' },
+  bodyWide: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    maxWidth: 1180,
+    gap: 16,
+    paddingBottom: 14,
+  },
   bodyFull: { paddingHorizontal: 0, paddingTop: 0, maxWidth: undefined, gap: 0 },
+  playerStageWrap: { gap: 8 },
+  playerStageWide: { flex: 1, minWidth: 0, justifyContent: 'flex-start' },
+  playerStageFull: { ...ABS, zIndex: 999 },
+  chatColWide: { width: 360, maxWidth: '36%', flexShrink: 0 },
+  chatCardFrame: {
+    backgroundColor: 'rgba(13,14,24,0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.11)',
+    borderRadius: R.xl,
+    paddingBottom: 0,
+    overflow: 'hidden',
+  },
+  loungeDockBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(14,15,25,0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  loungeReactRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  loungeReactBtn: {
+    width: 30,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loungeReactEmoji: { fontSize: 15 },
+  loungeSyncBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(255,180,55,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,55,0.34)',
+  },
+  loungeSyncText: { color: C.amber, fontSize: 11, fontWeight: '800' },
+  waitInviteBtn: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    height: 32,
+    borderRadius: R.pill,
+    backgroundColor: C.amber,
+  },
+  waitInviteText: { color: '#1D1406', fontSize: 12, fontWeight: '800' },
   playerCard: {
     borderRadius: R.xl,
     backgroundColor: '#000',

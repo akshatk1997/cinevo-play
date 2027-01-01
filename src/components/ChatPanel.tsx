@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -10,22 +10,25 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R } from '../theme';
 import { ChatMsg } from '../lib/types';
 
-const QUICK = ['❤️', '😂', '🔥', '😮', '👏', '🍿'];
+export const QUICK_REACTIONS = ['❤️', '😂', '🔥', '😮', '👏', '🍿'];
 const GIF_URL_RE = /(https?:\/\/\S+?(?:\.gif(?:\?\S*)?|media\.tenor\.com\/\S+|c\.tenor\.com\/\S+|media\d*\.giphy\.com\/\S+))/i;
 
 export function ChatPanel({
   messages,
   onSend,
   onReact,
+  hideQuickRow,
 }: {
   messages: ChatMsg[];
   onSend: (text: string, gifUrl?: string) => void;
   onReact: (emoji: string) => void;
+  hideQuickRow?: boolean;
 }): React.JSX.Element {
   const [text, setText] = useState('');
   const [showQuick, setShowQuick] = useState(false);
@@ -52,10 +55,20 @@ export function ChatPanel({
       style={styles.flex}
       keyboardVerticalOffset={0}
     >
+      {!hideQuickRow ? (
+        <View style={styles.loungeHeader}>
+          <View style={styles.loungeDot} />
+          <Text style={styles.loungeTitle}>Room chat</Text>
+          <Text style={styles.loungeSub}>Supports Gboard GIFs</Text>
+        </View>
+      ) : null}
+
       {messages.length === 0 ? (
         <View style={styles.empty}>
-          <Ionicons name="chatbubbles-outline" size={20} color={C.faint} />
-          <Text style={styles.emptyText}>Say hi — everyone in the room sees this instantly.</Text>
+          <View style={styles.emptyBadge}>
+            <Ionicons name="chatbubbles-outline" size={18} color={C.amber} />
+          </View>
+          <Text style={styles.emptyText}>Say hi — everyone in the room sees messages & reactions live.</Text>
         </View>
       ) : (
         <FlatList
@@ -70,7 +83,7 @@ export function ChatPanel({
       )}
       {showQuick ? (
         <View style={styles.quickRow}>
-          {QUICK.map((e) => (
+          {QUICK_REACTIONS.map((e) => (
             <Pressable
               key={e}
               style={styles.quickBtn}
@@ -91,7 +104,7 @@ export function ChatPanel({
         <TextInput
           value={text}
           onChangeText={setText}
-          placeholder="Message the room"
+          placeholder="Message or paste GIF…"
           placeholderTextColor={C.faint}
           style={styles.input}
           returnKeyType="send"
@@ -107,12 +120,26 @@ export function ChatPanel({
 }
 
 function Bubble({ msg }: { msg: ChatMsg }): React.JSX.Element {
+  const opacity = useSharedValue(0);
+  const ty = useSharedValue(6);
+
+  useEffect(() => {
+    const easing = Easing.out(Easing.cubic);
+    opacity.value = withTiming(1, { duration: 150, easing });
+    ty.value = withTiming(0, { duration: 150, easing });
+  }, [opacity, ty]);
+
+  const anim = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: ty.value }],
+  }));
+
   const time = new Date(msg.at).toLocaleTimeString(undefined, {
     hour: 'numeric',
     minute: '2-digit',
   });
   return (
-    <View style={styles.bubbleWrap}>
+    <Animated.View style={[styles.bubbleWrap, { borderLeftColor: msg.color }, anim]}>
       <View style={styles.bubbleHead}>
         <View style={[styles.dot, { backgroundColor: msg.color }]} />
         <Text style={[styles.name, { color: msg.color }]}>{msg.name}</Text>
@@ -122,24 +149,47 @@ function Bubble({ msg }: { msg: ChatMsg }): React.JSX.Element {
         <Image source={{ uri: msg.gifUrl }} style={styles.chatGif} contentFit="cover" />
       ) : null}
       {msg.text ? <Text style={styles.text}>{msg.text}</Text> : null}
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  loungeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
+  },
+  loungeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.green },
+  loungeTitle: { color: C.text, fontSize: 12.5, fontWeight: '800', letterSpacing: 0.3 },
+  loungeSub: { marginLeft: 'auto', color: C.faint, fontSize: 10.5, fontWeight: '600' },
   empty: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 8,
+    paddingVertical: 12,
     overflow: 'hidden',
+  },
+  emptyBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,180,55,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,55,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyText: {
     color: C.faint,
     fontSize: 12.5,
-    marginTop: 6,
+    marginTop: 8,
     textAlign: 'center',
     lineHeight: 17,
   },
@@ -151,7 +201,7 @@ const styles = StyleSheet.create({
   },
   quickBtn: {
     flex: 1,
-    height: 42,
+    height: 40,
     borderRadius: R.m,
     backgroundColor: C.panelStrong,
     borderWidth: 1,
@@ -166,6 +216,8 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 10,
     gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.06)',
   },
   round: {
     width: 40,
@@ -182,7 +234,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: C.text,
     fontSize: 14.5,
-    backgroundColor: C.panel,
+    backgroundColor: 'rgba(10,11,18,0.85)',
     borderWidth: 1,
     borderColor: C.border,
     borderRadius: R.pill,
@@ -193,42 +245,18 @@ const styles = StyleSheet.create({
   },
   bubbleWrap: {
     marginBottom: 10,
-    backgroundColor: C.panel,
+    backgroundColor: 'rgba(21,22,34,0.9)',
     borderWidth: 1,
     borderColor: C.border,
+    borderLeftWidth: 3,
     borderRadius: R.m,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
   bubbleHead: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 7 },
+  dot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
   name: { fontSize: 12.5, fontWeight: '800' },
-  time: { fontSize: 10.5, color: C.faint, marginLeft: 8, fontWeight: '600' },
+  time: { fontSize: 10.5, color: C.faint, marginLeft: 'auto', fontWeight: '600' },
   text: { color: C.text, fontSize: 14.5, lineHeight: 20, fontWeight: '400' },
   chatGif: { width: 170, height: 110, borderRadius: R.m, marginTop: 6, backgroundColor: '#000' },
-  gifDrawer: { marginBottom: 8, gap: 8 },
-  gifSearchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  gifSearchInput: {
-    flex: 1,
-    height: 36,
-    borderRadius: R.pill,
-    backgroundColor: C.panel,
-    borderWidth: 1,
-    borderColor: C.border,
-    color: C.text,
-    paddingHorizontal: 14,
-    fontSize: 13,
-  },
-  gifSearchBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: C.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gifBar: { maxHeight: 78 },
-  gifCard: { alignItems: 'center', gap: 3 },
-  gifThumb: { width: 92, height: 70, borderRadius: R.s, backgroundColor: '#000', borderWidth: 1, borderColor: C.border },
-  gifLabel: { color: C.sub, fontSize: 10, fontWeight: '700' },
 });
