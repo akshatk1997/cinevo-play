@@ -47,14 +47,14 @@ function Tabs(): React.JSX.Element {
         headerShown: false,
         tabBarActiveTintColor: C.amber,
         tabBarInactiveTintColor: C.faint,
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.4 },
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.4, lineHeight: 14, marginBottom: 2 },
         tabBarStyle: {
           backgroundColor: 'rgba(11,12,20,0.96)',
           borderTopColor: 'rgba(255,255,255,0.12)',
           borderTopWidth: 1,
-          height: 70,
-          paddingBottom: 14,
-          paddingTop: 8,
+          height: 68,
+          paddingBottom: 8,
+          paddingTop: 6,
         },
       }}
     >
