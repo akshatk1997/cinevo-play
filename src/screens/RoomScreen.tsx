@@ -10,6 +10,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -57,6 +58,7 @@ import { YouTubePlayer, YouTubePlayerRef, YTState } from '../components/YouTubeP
 import { DriveEmbedPlayer } from '../components/DriveEmbedPlayer';
 import { LocalVideoPlayer } from '../components/LocalVideoPlayer';
 import { LocalVideoPlayerRef } from '../components/LocalVideoPlayer.types';
+import { CamBubbleView } from '../components/CamBubbleView';
 
 type Props = StackScreenProps<'Room'>;
 type Panel = 'chat' | 'people';
@@ -172,6 +174,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const [videoQuality, setVideoQuality] = useState<'auto' | 'hd1080' | 'hd720' | 'large' | 'medium' | 'small'>('auto');
   const [qualityOpen, setQualityOpen] = useState(false);
   const [friendsExpanded, setFriendsExpanded] = useState(true);
+  const [expandedCamId, setExpandedCamId] = useState<string | null>(null);
   const [viewerControls, setViewerControls] = useState(false);
   const playerDomRef = useRef<any>(null);
   const [localStatus, setLocalStatus] = useState<string | null>(null);
@@ -181,6 +184,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     muted: false,
     deafened: false,
     localSpeaking: false,
+    camOn: false,
+    camBusy: false,
+    facing: 'user',
+    localStreamUrl: null,
+    localWebStream: null,
     error: null,
     peers: {},
   });
@@ -1499,65 +1507,141 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             </View>
           ) : null}
 
-          {/* Bottom-inside-player Friends & Voice overlay */}
-          <View style={styles.friendsOverlay} pointerEvents="box-none">
-            <Pressable
-              style={styles.friendsMinBtn}
-              onPress={() => setFriendsExpanded((v) => !v)}
-            >
-              <Ionicons
-                name={friendsExpanded ? 'chevron-down' : 'chevron-up'}
-                size={14}
-                color={C.text}
-              />
-            </Pressable>
-
-            {friendsExpanded ? (
-              <View style={styles.friendsScroll}>
-                {participants.map((p) => {
-                  const isMe = p.id === me;
-                  const v: VoicePeerState | undefined = isMe ? undefined : voiceState.peers[p.id];
-                  const speaking = isMe ? voiceState.localSpeaking : v?.speaking ?? false;
-                  const muted = isMe ? (!voiceState.joined || voiceState.muted) : v?.muted ?? false;
-                  const inner = (
-                    <View style={[styles.friendCol, speaking && styles.friendColSpeaking]}>
-                      <View style={styles.friendAvatarWrap}>
-                        <Avatar name={p.name} color={p.color} size={28} ring={speaking} />
-                        {p.isHost ? (
-                          <View style={styles.hostStarBadge}>
-                            <Ionicons name="star" size={9} color="#1D1406" />
-                          </View>
-                        ) : null}
-                        {muted ? (
-                          <View style={styles.mutedDotBadge}>
-                            <Ionicons name="mic-off" size={8} color="#fff" />
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text style={styles.friendNameBelow} numberOfLines={1}>
-                        {isMe ? 'You' : p.name}
-                      </Text>
-                    </View>
-                  );
-                  return isMe ? (
-                    <Pressable
-                      key={p.id}
-                      onPress={() => (voiceState.joined ? voice.setMuted(!voiceState.muted) : void voice.join())}
-                    >
-                      {inner}
-                    </Pressable>
-                  ) : (
-                    <View key={p.id}>{inner}</View>
-                  );
-                })}
-              </View>
-            ) : (
-              <Pressable style={styles.friendsCollapsedPill} onPress={() => setFriendsExpanded(true)}>
-                <Text style={styles.friendsCollapsedText}>
-                  {participants.length} {participants.length === 1 ? 'friend' : 'friends'}
+          {/* Bottom-inside-player Friends & Video/Voice call PiP overlay */}
+          <View
+            style={[
+              styles.friendsOverlay,
+              isFullscreen && { bottom: 14, maxWidth: '74%' },
+            ]}
+            pointerEvents="box-none"
+          >
+            {voiceState.error ? (
+              <View style={styles.callErrPill} pointerEvents="none">
+                <Ionicons name="alert-circle" size={12} color={C.red} />
+                <Text style={styles.callErrText} numberOfLines={1}>
+                  {voiceState.error}
                 </Text>
-              </Pressable>
-            )}
+              </View>
+            ) : null}
+            <View style={styles.friendsOverlayRow} pointerEvents="box-none">
+              <View style={styles.friendsCallDock}>
+                <Pressable
+                  style={styles.friendsMinBtn}
+                  onPress={() => setFriendsExpanded((v) => !v)}
+                  accessibilityLabel={friendsExpanded ? 'Minimize call overlay' : 'Expand call overlay'}
+                >
+                  <Ionicons
+                    name={friendsExpanded ? 'chevron-down' : 'chevron-up'}
+                    size={14}
+                    color={C.text}
+                  />
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.friendsCtrlBtn,
+                    voiceState.joined && !voiceState.muted
+                      ? styles.friendsCtrlMicLive
+                      : styles.friendsCtrlMicMuted,
+                  ]}
+                  onPress={() =>
+                    voiceState.joined ? voice.setMuted(!voiceState.muted) : void voice.join()
+                  }
+                  accessibilityLabel={
+                    voiceState.joined && !voiceState.muted ? 'Mute microphone' : 'Unmute microphone'
+                  }
+                >
+                  <Ionicons
+                    name={voiceState.joined && !voiceState.muted ? 'mic' : 'mic-off'}
+                    size={13}
+                    color={voiceState.joined && !voiceState.muted ? C.green : C.red}
+                  />
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.friendsCtrlBtn,
+                    voiceState.camOn && styles.friendsCtrlCamLive,
+                    voiceState.camBusy && { opacity: 0.55 },
+                  ]}
+                  disabled={voiceState.camBusy}
+                  onPress={() => void voice.toggleCamera()}
+                  accessibilityLabel={voiceState.camOn ? 'Turn camera off' : 'Turn camera on'}
+                >
+                  <Ionicons
+                    name={voiceState.camOn ? 'videocam' : 'videocam-off'}
+                    size={13}
+                    color={voiceState.camOn ? C.amber : C.sub}
+                  />
+                </Pressable>
+                {voiceState.camOn ? (
+                  <Pressable
+                    style={[
+                      styles.friendsCtrlBtn,
+                      voiceState.camBusy && { opacity: 0.55 },
+                    ]}
+                    disabled={voiceState.camBusy}
+                    onPress={() => void voice.flipCamera()}
+                    accessibilityLabel="Flip camera"
+                  >
+                    <Ionicons name="camera-reverse-outline" size={13} color={C.text} />
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {friendsExpanded ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.friendsScroll}
+                  contentContainerStyle={styles.friendsScrollContent}
+                >
+                  {participants.map((p) => {
+                    const isMe = p.id === me;
+                    const v: VoicePeerState | undefined = isMe ? undefined : voiceState.peers[p.id];
+                    const speaking = isMe ? voiceState.localSpeaking : v?.speaking ?? false;
+                    const muted = isMe ? (!voiceState.joined || voiceState.muted) : v?.muted ?? false;
+                    const camOn = isMe ? voiceState.camOn : Boolean(v?.camOn);
+                    const streamUrl = isMe ? voiceState.localStreamUrl : v?.streamUrl ?? null;
+                    const webStream = isMe ? voiceState.localWebStream : v?.webStream ?? null;
+                    const zOrder: 1 | 2 = isYT || (isDrive && driveMode === 'embed') ? 2 : 1;
+                    const hideVideo = inviteOpen || changeOpen || qualityOpen;
+                    const handleTilePress = camOn
+                      ? () => setExpandedCamId((cur) => (cur === p.id ? null : p.id))
+                      : isMe
+                      ? () => (voiceState.joined ? voice.setMuted(!voiceState.muted) : void voice.join())
+                      : undefined;
+
+                    return (
+                      <CamBubbleView
+                        key={p.id}
+                        name={p.name}
+                        color={p.color}
+                        isMe={isMe}
+                        isHost={p.isHost}
+                        speaking={speaking}
+                        muted={muted}
+                        camOn={camOn}
+                        mirror={isMe && voiceState.facing === 'user'}
+                        streamUrl={streamUrl}
+                        webStream={webStream}
+                        zOrder={zOrder}
+                        hideVideo={hideVideo}
+                        expanded={camOn && expandedCamId === p.id}
+                        onPress={handleTilePress}
+                      />
+                    );
+                  })}
+                </ScrollView>
+              ) : (
+                <Pressable style={styles.friendsCollapsedPill} onPress={() => setFriendsExpanded(true)}>
+                  <Text style={styles.friendsCollapsedText}>
+                    {participants.length} {participants.length === 1 ? 'friend' : 'friends'}
+                    {voiceState.camOn || Object.values(voiceState.peers).some((p) => p.camOn)
+                      ? ' · Cam'
+                      : ''}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
           </View>
 
           {!ready && source && !videoError && !(isLocal && !isHost) ? (
@@ -1657,16 +1741,33 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             <View style={{ marginTop: 16 }}>
               <Text style={T.tiny}>IN THE ROOM RIGHT NOW</Text>
               <View style={{ marginTop: 10, gap: 10 }}>
-                {participants.map((p) => (
-                  <View key={p.id} style={styles.personRow}>
-                    <Avatar name={p.name} color={p.color} size={32} />
-                    <Text style={styles.personName} numberOfLines={1}>
-                      {p.name}
-                      {p.id === me ? '  (you)' : ''}
-                    </Text>
-                    {p.isHost ? <Ionicons name="star" size={14} color={C.amber} /> : null}
-                  </View>
-                ))}
+                {participants.map((p) => {
+                  const isMe = p.id === me;
+                  const pv = isMe ? undefined : voiceState.peers[p.id];
+                  const camLive = isMe ? voiceState.camOn : Boolean(pv?.camOn);
+                  const micLive = isMe ? voiceState.joined && !voiceState.muted : Boolean(pv?.joined && !pv?.muted);
+                  return (
+                    <View key={p.id} style={styles.personRow}>
+                      <Avatar name={p.name} color={p.color} size={32} />
+                      <Text style={styles.personName} numberOfLines={1}>
+                        {p.name}
+                        {isMe ? '  (you)' : ''}
+                      </Text>
+                      {camLive ? (
+                        <View style={styles.personCamBadge}>
+                          <Ionicons name="videocam" size={11} color={C.amber} />
+                          <Text style={styles.personCamBadgeText}>CAM</Text>
+                        </View>
+                      ) : null}
+                      <Ionicons
+                        name={micLive ? 'mic' : 'mic-off'}
+                        size={13}
+                        color={micLive ? C.green : C.faint}
+                      />
+                      {p.isHost ? <Ionicons name="star" size={14} color={C.amber} /> : null}
+                    </View>
+                  );
+                })}
               </View>
             </View>
           </Pressable>
@@ -2117,29 +2218,89 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 8,
     bottom: 8,
-    maxWidth: '58%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    maxWidth: '70%',
+    gap: 5,
     zIndex: 20,
   },
-  friendsMinBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(10,10,16,0.78)',
+  friendsOverlayRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  friendsCallDock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    padding: 3,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(10,10,16,0.82)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
+  },
+  friendsMinBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  friendsScroll: {
-    flex: 1,
+  friendsCtrlBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  friendsCtrlMicLive: {
+    borderColor: 'rgba(52,211,153,0.48)',
+    backgroundColor: 'rgba(16,40,28,0.9)',
+  },
+  friendsCtrlMicMuted: {
+    borderColor: 'rgba(239,68,68,0.42)',
+    backgroundColor: 'rgba(42,16,20,0.88)',
+  },
+  friendsCtrlCamLive: {
+    borderColor: 'rgba(255,180,55,0.58)',
+    backgroundColor: 'rgba(54,36,14,0.9)',
+  },
+  callErrPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(42,16,20,0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.45)',
+    maxWidth: 230,
+  },
+  callErrText: { color: C.red, fontSize: 10.5, fontWeight: '700' },
+  personCamBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: R.pill,
+    backgroundColor: 'rgba(255,180,55,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,55,0.4)',
+  },
+  personCamBadgeText: { color: C.amber, fontSize: 9.5, fontWeight: '800' },
+  friendsScroll: {
+    flexShrink: 1,
+    flexGrow: 0,
+  },
+  friendsScrollContent: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     gap: 6,
-    flexWrap: 'nowrap',
-    overflow: 'hidden',
   },
   friendChip: {
     flexDirection: 'row',

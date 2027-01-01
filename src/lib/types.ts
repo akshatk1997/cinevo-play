@@ -56,8 +56,12 @@ export type ChannelStatus = 'idle' | 'connecting' | 'online' | 'offline';
 export interface VoicePeerState {
   joined: boolean;
   muted: boolean;
+  camOn: boolean;
+  facing?: 'user' | 'environment';
   speaking: boolean;
   connected: boolean;
+  streamUrl?: string | null;
+  webStream?: unknown | null;
 }
 
 export interface RtcIceCandidateInit {
@@ -73,7 +77,7 @@ export type WireMsg = (
   | { t: 'action'; from: string; kind: 'play' | 'pause' | 'seek'; pos: number; ts?: number }
   | { t: 'chat'; from: string; id: string; name: string; color: string; text: string; gifUrl?: string; at: number }
   | { t: 'react'; from: string; emoji: string }
-  | { t: 'voice-state'; from: string; joined: boolean; muted: boolean }
+  | { t: 'voice-state'; from: string; joined: boolean; muted: boolean; cam?: boolean; facing?: 'user' | 'environment' }
   | {
       t: 'rtc';
       from: string;

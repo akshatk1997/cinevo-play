@@ -1,6 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import { RtcIceCandidateInit, VoicePeerState, WireMsg } from './types';
 import {
+  callLimits,
   ICE_SERVERS,
   VoiceController,
   VoiceSendFn,
@@ -12,7 +13,11 @@ interface NativePeerSlot {
   pc: any;
   remoteDescSet: boolean;
   pendingIce: RtcIceCandidateInit[];
-  remoteStream: any | null;
+  pendingNegotiation: boolean;
+  remoteAudioStream: any | null;
+  remoteVideoStream: any | null;
+  remoteStreamUrl: string | null;
+  videoSender: any | null;
   connected: boolean;
   speaking: boolean;
 }
@@ -35,13 +40,18 @@ export function createVoiceController(
   let joining = false;
   let muted = false;
   let deafened = false;
+  let camOn = false;
+  let camBusy = false;
+  let facing: 'user' | 'environment' = 'user';
   let dataSaver = false;
   let localSpeaking = false;
   let error: string | null = null;
-  let localStream: any | null = null;
+  let localAudioStream: any | null = null;
+  let localVideoStream: any | null = null;
+  let localStreamUrl: string | null = null;
   let statsTimer: ReturnType<typeof setInterval> | null = null;
 
-  const peerMeta = new Map<string, { joined: boolean; muted: boolean }>();
+  const peerMeta = new Map<string, { joined: boolean; muted: boolean; camOn: boolean; facing?: 'user' | 'environment' }>();
   const conns = new Map<string, NativePeerSlot>();
 
   const emit = (): void => {
@@ -52,8 +62,11 @@ export function createVoiceController(
       peers[id] = {
         joined: true,
         muted: meta.muted,
+        camOn: meta.camOn,
+        facing: meta.facing,
         speaking: slot?.speaking ?? false,
         connected: slot?.connected ?? false,
+        streamUrl: meta.camOn ? (slot?.remoteStreamUrl ?? null) : null,
       };
     }
     onUpdate({
@@ -61,10 +74,20 @@ export function createVoiceController(
       joining,
       muted,
       deafened,
+      camOn,
+      camBusy,
+      facing,
       localSpeaking,
+      localStreamUrl: camOn ? localStreamUrl : null,
+      localWebStream: null,
       error,
       peers,
     });
+  };
+
+  const broadcastState = (): void => {
+    if (!joined) return;
+    send({ t: 'voice-state', from: me, joined: true, muted, cam: camOn, facing });
   };
 
   const closePeer = (peerId: string): void => {
@@ -82,14 +105,16 @@ export function createVoiceController(
   };
 
   const applyBitrateToPc = (pc: any): void => {
+    const limits = callLimits(dataSaver);
     try {
       const senders = pc.getSenders?.() ?? [];
       for (const sender of senders) {
-        if (sender.track?.kind !== 'audio') continue;
+        const kind = sender.track?.kind;
+        if (kind !== 'audio' && kind !== 'video') continue;
         const params = sender.getParameters?.();
         if (!params) continue;
         if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-        params.encodings[0].maxBitrate = dataSaver ? 24000 : 64000;
+        params.encodings[0].maxBitrate = kind === 'audio' ? limits.audioBitrate : limits.videoBitrate;
         void sender.setParameters(params).catch(() => {});
       }
     } catch {
@@ -99,7 +124,7 @@ export function createVoiceController(
 
   const applyDeafenToSlot = (slot: NativePeerSlot): void => {
     try {
-      const tracks = slot.remoteStream?.getAudioTracks?.() ?? [];
+      const tracks = slot.remoteAudioStream?.getAudioTracks?.() ?? [];
       for (const tr of tracks) {
         tr.enabled = !deafened;
       }
@@ -108,28 +133,64 @@ export function createVoiceController(
     }
   };
 
+  const renegotiatePeer = async (peerId: string): Promise<void> => {
+    const slot = conns.get(peerId);
+    if (!joined || !slot) return;
+    if (slot.pc.signalingState !== 'stable') {
+      slot.pendingNegotiation = true;
+      return;
+    }
+    try {
+      const offer = await slot.pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
+      await slot.pc.setLocalDescription(offer);
+      send({
+        t: 'rtc',
+        from: me,
+        to: peerId,
+        kind: 'offer',
+        sdp: offer.sdp,
+      });
+    } catch {
+      /* ignore transient offer error */
+    }
+  };
+
   const ensurePeer = (peerId: string): NativePeerSlot | null => {
     const existing = conns.get(peerId);
     if (existing) return existing;
     const webrtc = loadWebRtc();
-    if (!webrtc || !localStream) return null;
+    if (!webrtc || (!localAudioStream && !localVideoStream)) return null;
 
-    const { RTCPeerConnection, RTCIceCandidate } = webrtc;
+    const { RTCPeerConnection, MediaStream } = webrtc;
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
 
     const slot: NativePeerSlot = {
       pc,
       remoteDescSet: false,
       pendingIce: [],
-      remoteStream: null,
+      pendingNegotiation: false,
+      remoteAudioStream: null,
+      remoteVideoStream: null,
+      remoteStreamUrl: null,
+      videoSender: null,
       connected: false,
       speaking: false,
     };
     conns.set(peerId, slot);
 
     try {
-      for (const track of localStream.getAudioTracks()) {
-        pc.addTrack(track, localStream);
+      if (localAudioStream) {
+        for (const track of localAudioStream.getAudioTracks()) {
+          pc.addTrack(track, localAudioStream);
+        }
+      }
+      if (camOn && localVideoStream) {
+        for (const track of localVideoStream.getVideoTracks()) {
+          slot.videoSender = pc.addTrack(track, localVideoStream);
+        }
       }
       applyBitrateToPc(pc);
     } catch {
@@ -137,7 +198,7 @@ export function createVoiceController(
     }
 
     pc.onicecandidate = (ev: any) => {
-      if (!ev?.candidate || !joined) return;
+      if (!ev?.candidate?.candidate || !joined) return;
       send({
         t: 'rtc',
         from: me,
@@ -152,10 +213,18 @@ export function createVoiceController(
     };
 
     pc.ontrack = (ev: any) => {
-      const stream = ev?.streams?.[0] ?? null;
-      if (stream) {
-        slot.remoteStream = stream;
-        applyDeafenToSlot(slot);
+      const track = ev?.track;
+      const incoming = ev?.streams?.[0] ?? null;
+      if (track?.kind === 'video') {
+        const vStream = MediaStream ? new MediaStream([track]) : incoming;
+        slot.remoteVideoStream = vStream;
+        slot.remoteStreamUrl = vStream?.toURL?.() ?? null;
+      } else {
+        const aStream = incoming ?? (MediaStream && track ? new MediaStream([track]) : null);
+        if (aStream) {
+          slot.remoteAudioStream = aStream;
+          applyDeafenToSlot(slot);
+        }
       }
       slot.connected = true;
       emit();
@@ -167,32 +236,25 @@ export function createVoiceController(
       if (st === 'failed' || st === 'closed') {
         slot.speaking = false;
       }
+      if (st === 'failed' && me < peerId && joined) {
+        try {
+          pc.restartIce?.();
+          void renegotiatePeer(peerId);
+        } catch {
+          /* ignore */
+        }
+      }
       emit();
     };
 
-    // Keep reference for ICE flushing
-    void RTCIceCandidate;
     return slot;
   };
 
   const initiateOffer = async (peerId: string): Promise<void> => {
-    if (!joined || !localStream) return;
+    if (!joined) return;
     const slot = ensurePeer(peerId);
     if (!slot) return;
-    try {
-      if (slot.pc.signalingState !== 'stable') return;
-      const offer = await slot.pc.createOffer({ offerToReceiveAudio: true });
-      await slot.pc.setLocalDescription(offer);
-      send({
-        t: 'rtc',
-        from: me,
-        to: peerId,
-        kind: 'offer',
-        sdp: offer.sdp,
-      });
-    } catch {
-      /* ignore transient offer error */
-    }
+    await renegotiatePeer(peerId);
   };
 
   const startStatsPolling = (): void => {
@@ -237,6 +299,19 @@ export function createVoiceController(
     localSpeaking = false;
   };
 
+  const stopLocalCamera = (): void => {
+    try {
+      const tracks = localVideoStream?.getTracks?.() ?? [];
+      for (const tr of tracks) tr.stop();
+      localVideoStream?.release?.();
+    } catch {
+      /* ignore */
+    }
+    localVideoStream = null;
+    localStreamUrl = null;
+    camOn = false;
+  };
+
   const join = async (): Promise<void> => {
     if (joined || joining) return;
     joining = true;
@@ -246,7 +321,7 @@ export function createVoiceController(
     const webrtc = loadWebRtc();
     if (!webrtc) {
       joining = false;
-      error = 'Voice chat requires the installed Cinevo app build.';
+      error = 'Voice & video chat require the installed Cinevo app build.';
       emit();
       return;
     }
@@ -255,7 +330,7 @@ export function createVoiceController(
       if (Platform.OS === 'android') {
         const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
           title: 'Microphone access',
-          message: 'Cinevo needs microphone access for room voice chat.',
+          message: 'Cinevo needs microphone access for room voice and video chat.',
           buttonPositive: 'Allow',
           buttonNegative: 'Cancel',
         });
@@ -276,14 +351,14 @@ export function createVoiceController(
         video: false,
       });
 
-      localStream = stream;
+      localAudioStream = stream;
       joined = true;
       joining = false;
       muted = false;
       error = null;
       emit();
 
-      send({ t: 'voice-state', from: me, joined: true, muted: false });
+      broadcastState();
       startStatsPolling();
 
       for (const [peerId, meta] of peerMeta.entries()) {
@@ -299,27 +374,158 @@ export function createVoiceController(
     }
   };
 
+  const setCameraEnabled = async (enabled: boolean): Promise<void> => {
+    if (camBusy || enabled === camOn) return;
+    camBusy = true;
+    error = null;
+    emit();
+
+    const webrtc = loadWebRtc();
+    if (!webrtc) {
+      camBusy = false;
+      error = 'Video call requires the installed Cinevo app build.';
+      emit();
+      return;
+    }
+
+    try {
+      if (!enabled) {
+        stopLocalCamera();
+        for (const slot of conns.values()) {
+          if (slot.videoSender?.replaceTrack) {
+            void slot.videoSender.replaceTrack(null).catch(() => {});
+          }
+        }
+        camBusy = false;
+        broadcastState();
+        emit();
+        return;
+      }
+
+      if (!joined) {
+        await join();
+        if (!joined) {
+          // Graceful fallback: create an empty audio-muted MediaStream so camera-only still connects
+          const { MediaStream } = webrtc;
+          if (MediaStream) {
+            localAudioStream = new MediaStream();
+            joined = true;
+            muted = true;
+            error = null;
+          } else {
+            camBusy = false;
+            emit();
+            return;
+          }
+        }
+      }
+
+      if (Platform.OS === 'android') {
+        const camRes = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
+          title: 'Camera access',
+          message: 'Cinevo needs camera access to share your live video with friends in the room.',
+          buttonPositive: 'Allow',
+          buttonNegative: 'Cancel',
+        });
+        if (camRes !== PermissionsAndroid.RESULTS.GRANTED) {
+          camBusy = false;
+          error = 'Camera permission denied.';
+          emit();
+          return;
+        }
+      }
+
+      const limits = callLimits(dataSaver);
+      const stream = await webrtc.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: facing,
+          width: limits.width,
+          height: limits.height,
+          frameRate: limits.frameRate,
+        },
+      });
+      const vTrack = stream.getVideoTracks?.()[0];
+      if (!vTrack) {
+        camBusy = false;
+        error = 'Camera stream unavailable.';
+        emit();
+        return;
+      }
+
+      localVideoStream = stream;
+      localStreamUrl = stream.toURL?.() ?? null;
+      camOn = true;
+      camBusy = false;
+      broadcastState();
+      emit();
+
+      for (const [peerId, meta] of peerMeta.entries()) {
+        if (!meta.joined) continue;
+        const slot = conns.get(peerId);
+        if (!slot) {
+          if (me < peerId) void initiateOffer(peerId);
+          continue;
+        }
+        if (slot.videoSender?.replaceTrack) {
+          await slot.videoSender.replaceTrack(vTrack).catch(() => {});
+          applyBitrateToPc(slot.pc);
+        } else {
+          slot.videoSender = slot.pc.addTrack(vTrack, stream);
+          applyBitrateToPc(slot.pc);
+          void renegotiatePeer(peerId);
+        }
+      }
+    } catch {
+      stopLocalCamera();
+      camBusy = false;
+      error = 'Could not start camera.';
+      emit();
+    }
+  };
+
+  const toggleCamera = async (): Promise<void> => {
+    await setCameraEnabled(!camOn);
+  };
+
+  const flipCamera = async (): Promise<void> => {
+    const nextFacing: 'user' | 'environment' = facing === 'user' ? 'environment' : 'user';
+    facing = nextFacing;
+    const vTrack = localVideoStream?.getVideoTracks?.()[0];
+    if (camOn && vTrack?._switchCamera) {
+      try {
+        vTrack._switchCamera();
+      } catch {
+        /* ignore switch error */
+      }
+    }
+    broadcastState();
+    emit();
+  };
+
   const leave = (): void => {
-    if (!joined && !joining && !localStream) return;
+    if (!joined && !joining && !localAudioStream && !localVideoStream) return;
     stopStatsPolling();
     for (const peerId of [...conns.keys()]) {
       send({ t: 'rtc', from: me, to: peerId, kind: 'bye' });
       closePeer(peerId);
     }
+    stopLocalCamera();
     try {
-      const tracks = localStream?.getTracks?.() ?? [];
+      const tracks = localAudioStream?.getTracks?.() ?? [];
       for (const tr of tracks) tr.stop();
-      localStream?.release?.();
+      localAudioStream?.release?.();
     } catch {
       /* ignore */
     }
-    localStream = null;
+    localAudioStream = null;
     const wasJoined = joined;
     joined = false;
     joining = false;
     muted = false;
+    camBusy = false;
     if (wasJoined) {
-      send({ t: 'voice-state', from: me, joined: false, muted: true });
+      send({ t: 'voice-state', from: me, joined: false, muted: true, cam: false, facing });
     }
     emit();
   };
@@ -328,14 +534,12 @@ export function createVoiceController(
     muted = nextMuted;
     if (nextMuted) localSpeaking = false;
     try {
-      const tracks = localStream?.getAudioTracks?.() ?? [];
+      const tracks = localAudioStream?.getAudioTracks?.() ?? [];
       for (const tr of tracks) tr.enabled = !nextMuted;
     } catch {
       /* ignore */
     }
-    if (joined) {
-      send({ t: 'voice-state', from: me, joined: true, muted });
-    }
+    broadcastState();
     emit();
   };
 
@@ -356,23 +560,27 @@ export function createVoiceController(
   };
 
   const broadcastStateIfJoined = (): void => {
-    if (!joined) return;
-    send({ t: 'voice-state', from: me, joined: true, muted });
+    broadcastState();
   };
 
   const handleSignal = (msg: WireMsg): void => {
     if (msg.t === 'voice-state') {
       const prev = peerMeta.get(msg.from);
       if (!msg.joined) {
-        peerMeta.set(msg.from, { joined: false, muted: true });
+        peerMeta.set(msg.from, { joined: false, muted: true, camOn: false });
         closePeer(msg.from);
         emit();
         return;
       }
-      peerMeta.set(msg.from, { joined: true, muted: msg.muted });
+      peerMeta.set(msg.from, {
+        joined: true,
+        muted: msg.muted,
+        camOn: Boolean(msg.cam),
+        facing: msg.facing,
+      });
       if (joined) {
         if (!prev?.joined) {
-          send({ t: 'voice-state', from: me, joined: true, muted });
+          broadcastState();
         }
         if (!conns.has(msg.from) && me < msg.from) {
           void initiateOffer(msg.from);
@@ -390,7 +598,7 @@ export function createVoiceController(
       return;
     }
 
-    if (!joined || !localStream) return;
+    if (!joined || (!localAudioStream && !localVideoStream)) return;
     const webrtc = loadWebRtc();
     if (!webrtc) return;
     const { RTCSessionDescription, RTCIceCandidate } = webrtc;
@@ -400,13 +608,15 @@ export function createVoiceController(
       if (!slot) return;
       void (async () => {
         try {
-          if (slot.pc.signalingState !== 'stable') {
-            if (me < msg.from) return; // impolite peer wins glare
+          const offerCollision = slot.pc.signalingState !== 'stable';
+          if (offerCollision && me < msg.from) {
+            slot.pendingNegotiation = true;
+            return;
+          }
+          if (offerCollision) {
             await slot.pc.setLocalDescription({ type: 'rollback' });
           }
-          await slot.pc.setRemoteDescription(
-            new RTCSessionDescription({ type: 'offer', sdp: msg.sdp })
-          );
+          await slot.pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: msg.sdp }));
           slot.remoteDescSet = true;
           while (slot.pendingIce.length > 0) {
             const c = slot.pendingIce.shift()!;
@@ -421,6 +631,10 @@ export function createVoiceController(
             kind: 'answer',
             sdp: answer.sdp,
           });
+          if (slot.pendingNegotiation) {
+            slot.pendingNegotiation = false;
+            void renegotiatePeer(msg.from);
+          }
         } catch {
           /* ignore signaling race */
         }
@@ -434,13 +648,15 @@ export function createVoiceController(
       void (async () => {
         try {
           if (slot.pc.signalingState !== 'have-local-offer') return;
-          await slot.pc.setRemoteDescription(
-            new RTCSessionDescription({ type: 'answer', sdp: msg.sdp })
-          );
+          await slot.pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: msg.sdp }));
           slot.remoteDescSet = true;
           while (slot.pendingIce.length > 0) {
             const c = slot.pendingIce.shift()!;
             await slot.pc.addIceCandidate(new RTCIceCandidate(c));
+          }
+          if (slot.pendingNegotiation) {
+            slot.pendingNegotiation = false;
+            void renegotiatePeer(msg.from);
           }
         } catch {
           /* ignore */
@@ -483,6 +699,9 @@ export function createVoiceController(
     leave,
     setMuted,
     setDeafened,
+    setCameraEnabled,
+    toggleCamera,
+    flipCamera,
     setDataSaver,
     broadcastStateIfJoined,
     handleSignal,
