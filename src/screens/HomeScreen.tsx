@@ -53,8 +53,8 @@ const SOURCES: {
   },
   {
     tab: 'drive',
-    label: 'Google Drive',
-    sub: 'HD + Data Saver',
+    label: 'Drive',
+    sub: 'HD + Saver',
     icon: 'cloud-outline',
     color: '#38BDF8',
     tint: 'rgba(56,189,248,0.14)',
@@ -63,7 +63,7 @@ const SOURCES: {
   {
     tab: 'local',
     label: 'Local Play',
-    sub: 'Device P2P',
+    sub: 'From device',
     icon: 'folder-open-outline',
     color: C.amber,
     tint: 'rgba(255,180,55,0.14)',
@@ -199,14 +199,21 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               </Text>
               <View style={styles.heroActions}>
                 <View style={{ flex: 1 }}>
-                  <Btn label="Start a party" icon="add-circle-outline" size="lg" onPress={() => navigation.navigate('CreateRoom')} />
+                  <Btn
+                    label="Start room"
+                    icon="add-circle-outline"
+                    size="md"
+                    style={{ paddingHorizontal: 14 }}
+                    onPress={() => navigation.navigate('CreateRoom')}
+                  />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Btn
-                    label="Join screen"
+                    label="Join code"
                     icon="key-outline"
                     variant="ghost"
-                    size="lg"
+                    size="md"
+                    style={{ paddingHorizontal: 14 }}
                     onPress={() => navigation.navigate('JoinRoom')}
                   />
                 </View>
@@ -221,7 +228,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                     setQuickCode(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
                     setQuickPin(undefined);
                   }}
-                  placeholder="Enter 6-char room code"
+                  placeholder="Room code"
                   placeholderTextColor={C.faint}
                   autoCapitalize="characters"
                   maxLength={6}
@@ -509,10 +516,11 @@ const styles = StyleSheet.create({
   },
   quickJoinInput: {
     flex: 1,
+    minWidth: 0,
     color: C.text,
     fontSize: 13.5,
     fontWeight: '700',
-    letterSpacing: 1.4,
+    letterSpacing: 1.2,
     paddingVertical: 6,
   },
   quickPasteBtn: {
