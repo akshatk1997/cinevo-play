@@ -2606,7 +2606,7 @@ const styles = StyleSheet.create({
     borderWidth: 0,
     zIndex: 999,
   },
-  playerFill: { ...ABS, backgroundColor: '#000' },
+  playerFill: { ...ABS, width: '100%', height: '100%', backgroundColor: '#000' },
   waitingBox: {
     ...ABS,
     alignItems: 'center',

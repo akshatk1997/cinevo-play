@@ -344,7 +344,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
             </View>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 4 }}>
-            {SAMPLES.map((s) => (
+            {SAMPLES.map((s, idx) => (
               <PressScale
                 key={s.id}
                 onPress={() => startSampleParty(s)}
@@ -352,6 +352,20 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               >
                 <Card style={styles.sampleCard} padded={false}>
                   <View style={styles.samplePosterWrap}>
+                    <LinearGradient
+                      colors={
+                        idx % 2 === 0
+                          ? ['#2A1B47', '#15182B']
+                          : ['#16263A', '#111322']
+                      }
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <Ionicons
+                      name="film-outline"
+                      size={28}
+                      color="rgba(255,255,255,0.18)"
+                      style={{ position: 'absolute', top: 34, alignSelf: 'center' }}
+                    />
                     <Image
                       source={{ uri: s.poster }}
                       style={StyleSheet.absoluteFill}

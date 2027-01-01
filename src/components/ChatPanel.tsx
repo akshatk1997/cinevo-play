@@ -55,13 +55,11 @@ export function ChatPanel({
       style={styles.flex}
       keyboardVerticalOffset={0}
     >
-      {!hideQuickRow ? (
-        <View style={styles.loungeHeader}>
-          <View style={styles.loungeDot} />
-          <Text style={styles.loungeTitle}>Room chat</Text>
-          <Text style={styles.loungeSub}>Supports Gboard GIFs</Text>
-        </View>
-      ) : null}
+      <View style={styles.loungeHeader}>
+        <View style={styles.loungeDot} />
+        <Text style={styles.loungeTitle}>Room chat</Text>
+        <Text style={styles.loungeSub}>Supports Gboard GIFs</Text>
+      </View>
 
       {messages.length === 0 ? (
         <View style={styles.empty}>
@@ -232,13 +230,14 @@ const styles = StyleSheet.create({
   send: { backgroundColor: C.amber, borderColor: C.amber },
   input: {
     flex: 1,
+    minWidth: 0,
     color: C.text,
     fontSize: 14.5,
     backgroundColor: 'rgba(10,11,18,0.85)',
     borderWidth: 1,
     borderColor: C.border,
     borderRadius: R.pill,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     minHeight: 40,
     maxHeight: 90,
     paddingVertical: 8,

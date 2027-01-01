@@ -52,8 +52,8 @@ function Tabs(): React.JSX.Element {
           backgroundColor: 'rgba(11,12,20,0.96)',
           borderTopColor: 'rgba(255,255,255,0.12)',
           borderTopWidth: 1,
-          height: 66,
-          paddingBottom: 10,
+          height: 70,
+          paddingBottom: 14,
           paddingTop: 8,
         },
       }}
