@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 
@@ -25,6 +26,55 @@ export interface StoredAccess {
   exp: number; // epoch ms
 }
 
+export interface DriveFileMeta {
+  id: string;
+  name?: string;
+  mimeType?: string;
+  size?: number;
+}
+
+async function storeSet(key: string, value: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(key, value);
+      }
+    } catch {
+      /* ignore private-mode storage restriction */
+    }
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
+async function storeGet(key: string): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        return window.localStorage.getItem(key);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  return SecureStore.getItemAsync(key);
+}
+
+async function storeDelete(key: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+}
+
 export async function saveDriveTokens(opts: {
   accessToken: string;
   expiresIn: number;
@@ -35,14 +85,14 @@ export async function saveDriveTokens(opts: {
     token: opts.accessToken,
     exp: Date.now() + Math.max(60, opts.expiresIn - 60) * 1000,
   };
-  await SecureStore.setItemAsync(K.access, JSON.stringify(access));
-  if (opts.refreshToken) await SecureStore.setItemAsync(K.refresh, opts.refreshToken);
-  if (opts.email) await SecureStore.setItemAsync(K.email, opts.email);
+  await storeSet(K.access, JSON.stringify(access));
+  if (opts.refreshToken) await storeSet(K.refresh, opts.refreshToken);
+  if (opts.email) await storeSet(K.email, opts.email);
 }
 
 export async function readDriveAccess(): Promise<StoredAccess | null> {
   try {
-    const raw = await SecureStore.getItemAsync(K.access);
+    const raw = await storeGet(K.access);
     return raw ? (JSON.parse(raw) as StoredAccess) : null;
   } catch {
     return null;
@@ -51,7 +101,7 @@ export async function readDriveAccess(): Promise<StoredAccess | null> {
 
 export async function readDriveRefreshToken(): Promise<string | null> {
   try {
-    return await SecureStore.getItemAsync(K.refresh);
+    return await storeGet(K.refresh);
   } catch {
     return null;
   }
@@ -59,7 +109,7 @@ export async function readDriveRefreshToken(): Promise<string | null> {
 
 export async function readDriveEmail(): Promise<string | null> {
   try {
-    return await SecureStore.getItemAsync(K.email);
+    return await storeGet(K.email);
   } catch {
     return null;
   }
@@ -68,7 +118,7 @@ export async function readDriveEmail(): Promise<string | null> {
 export async function clearDriveTokens(): Promise<void> {
   for (const key of [K.access, K.refresh, K.email]) {
     try {
-      await SecureStore.deleteItemAsync(key);
+      await storeDelete(key);
     } catch {
       /* ignore */
     }
@@ -77,9 +127,9 @@ export async function clearDriveTokens(): Promise<void> {
 
 /** Returns a fresh access token, refreshing it if close to expiry. */
 export async function ensureAccessToken(clientId: string): Promise<string | null> {
-  if (!clientId) return null;
   const access = await readDriveAccess();
   if (access && access.exp > Date.now() + 30000) return access.token;
+  if (!clientId) return null;
   const refresh = await readDriveRefreshToken();
   if (!refresh) return null;
   try {
@@ -106,6 +156,27 @@ export async function fetchDriveUserInfo(token: string): Promise<string | null> 
     if (!res.ok) return null;
     const j = (await res.json()) as { email?: string };
     return j.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Fetch file title/size/mime metadata using an authorized Google Drive token. */
+export async function fetchDriveFileMeta(fileId: string, token: string): Promise<DriveFileMeta | null> {
+  if (!fileId || !token) return null;
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) return null;
+    const j = (await res.json()) as { id?: string; name?: string; mimeType?: string; size?: string };
+    return {
+      id: j.id || fileId,
+      name: j.name,
+      mimeType: j.mimeType,
+      size: j.size ? Number(j.size) : undefined,
+    };
   } catch {
     return null;
   }

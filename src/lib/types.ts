@@ -73,6 +73,8 @@ export interface RtcIceCandidateInit {
 export type WireMsg = (
   | { t: 'hello'; from: string; name: string; color: string }
   | { t: 'presence'; from: string; name: string; color: string; isHost: boolean }
+  | { t: 'clock-ping'; from: string; t0: number }
+  | { t: 'clock-pong'; from: string; to: string; t0: number; serverTs: number }
   | { t: 'state'; from: string; playing: boolean; pos: number; ts: number; src: MediaSource | null }
   | { t: 'action'; from: string; kind: 'play' | 'pause' | 'seek'; pos: number; ts?: number }
   | { t: 'chat'; from: string; id: string; name: string; color: string; text: string; gifUrl?: string; at: number }

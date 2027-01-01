@@ -49,13 +49,19 @@ import {
   parseYouTubeId,
   sourceLabel,
 } from '../lib/utils';
-import { resolvePlayableDriveUrl } from '../lib/drive';
+import {
+  pickDriveStreamForQuality,
+  resolvePlayableDriveUrl,
+  ResolvedDriveMedia,
+} from '../lib/drive';
+import { ensureAccessToken, fetchDriveFileMeta } from '../lib/google';
 import { Avatar, Badge, Btn, FadeInSection, IconButton, PressScale, Segmented } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
 import { ReactionsLayer, ReactionBurst } from '../components/ReactionsLayer';
 import { ChatPanel } from '../components/ChatPanel';
 import { YouTubePlayer, YouTubePlayerRef, YTState } from '../components/YouTubePlayer';
 import { DriveEmbedPlayer } from '../components/DriveEmbedPlayer';
+import { DriveEmbedPlayerRef } from '../components/DriveEmbedPlayer.types';
 import { LocalVideoPlayer } from '../components/LocalVideoPlayer';
 import { LocalVideoPlayerRef } from '../components/LocalVideoPlayer.types';
 import { CamBubbleView } from '../components/CamBubbleView';
@@ -95,7 +101,7 @@ function haptic(): void {
 export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const { code, pin, role: initialRole, source: initialSource } = route.params;
   const isHost = initialRole === 'host';
-  const { profile, settings, setSettings, upsertRecent, removeRecent } = useSettings();
+  const { profile, settings, setSettings, drive, upsertRecent, removeRecent } = useSettings();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
@@ -214,6 +220,15 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   const lastRemoteSyncAtRef = useRef(0);
   const lastActionTsRef = useRef(0);
   const lastSeekAtRef = useRef(0);
+  const readyRef = useRef(false);
+  const playerStatusRef = useRef<string>('idle');
+  const clockOffsetRef = useRef(0);
+  const driveResolvedRef = useRef<ResolvedDriveMedia | null>(null);
+  const driveActiveUriRef = useRef<string | null>(null);
+  const driveTriedUrisRef = useRef<Set<string>>(new Set());
+  const driveWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingQualitySeekRef = useRef<{ pos: number; playing: boolean } | null>(null);
+  const [driveStatus, setDriveStatus] = useState<string | null>(null);
 
   const isYT = source?.type === 'youtube';
   const ytId = isYT && source ? parseYouTubeId(source.src) ?? source.src : null;
@@ -224,7 +239,42 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
   /* ---------------- media players ---------------- */
   const ytRef = useRef<YouTubePlayerRef | null>(null);
   const localRef = useRef<LocalVideoPlayerRef | null>(null);
+  const driveEmbedRef = useRef<DriveEmbedPlayerRef | null>(null);
   const voiceRef = useRef<VoiceController | null>(null);
+
+  const clearDriveWatchdog = useCallback(() => {
+    if (driveWatchdogRef.current) {
+      clearTimeout(driveWatchdogRef.current);
+      driveWatchdogRef.current = null;
+    }
+  }, []);
+
+  const armDriveWatchdog = useCallback((ms = 14000) => {
+    clearDriveWatchdog();
+    driveWatchdogRef.current = setTimeout(() => {
+      if (!readyRef.current && driveModeRef.current === 'direct' && sourceRef.current?.type === 'drive') {
+        try {
+          playerRef.current?.pause();
+        } catch {
+          /* ignore */
+        }
+        setDriveMode('embed');
+      }
+    }, ms);
+  }, [clearDriveWatchdog]);
+
+  const markRemoteSync = useCallback(() => {
+    const now = Date.now();
+    lastRemoteSyncAtRef.current = now;
+    lastHostCmdAtRef.current = now;
+    lastSeekAtRef.current = now;
+  }, []);
+
+  const computeCompensatedTarget = useCallback((msgPlaying: boolean, pos: number, ts: number): number => {
+    if (!msgPlaying) return Math.max(0, pos);
+    const elapsed = (Date.now() + clockOffsetRef.current - ts) / 1000;
+    return Math.max(0, pos + Math.max(0, Math.min(elapsed, 5)));
+  }, []);
 
   /* ---------------- roster helpers ---------------- */
   const rebuildParticipants = useCallback(() => {
@@ -298,16 +348,21 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           durationRef.current = d;
           setDuration(d);
         }
+        const echoFree =
+          Date.now() - Math.max(lastHostCmdAtRef.current, lastRemoteSyncAtRef.current) > 1200;
         if (
+          readyRef.current &&
           (isHost || !!sourceRef.current?.viewerControls) &&
           sourceRef.current &&
           sourceRef.current.type !== 'youtube' &&
           sourceRef.current.type !== 'local' &&
-          Date.now() - lastHostCmdAtRef.current > 700 &&
+          echoFree &&
           Math.abs(e.currentTime - prevPos) > 1.6
         ) {
           const now = Date.now();
           lastHostCmdAtRef.current = now;
+          lastSeekAtRef.current = now;
+          lastActionTsRef.current = now;
           channel.publish({ t: 'action', from: me, kind: 'seek', pos: e.currentTime, ts: now });
           channel.publish({
             t: 'state',
@@ -320,14 +375,23 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }),
       player.addListener('playingChange', (e: { isPlaying: boolean }) => {
-        if ((isHost || !!sourceRef.current?.viewerControls) && sourceRef.current && sourceRef.current.type !== 'youtube' && sourceRef.current.type !== 'local') {
-          if (Date.now() - lastHostCmdAtRef.current < 500) return;
+        if (e.isPlaying) clearDriveWatchdog();
+        if (
+          (isHost || !!sourceRef.current?.viewerControls) &&
+          sourceRef.current &&
+          sourceRef.current.type !== 'youtube' &&
+          sourceRef.current.type !== 'local'
+        ) {
+          const echoFree =
+            Date.now() - Math.max(lastHostCmdAtRef.current, lastRemoteSyncAtRef.current) > 900;
+          if (!echoFree) return;
           if (playingRef.current !== e.isPlaying) {
             playingRef.current = e.isPlaying;
             setPlaying(e.isPlaying);
             const now = Date.now();
             const pos = player.currentTime || positionRef.current || 0;
             lastHostCmdAtRef.current = now;
+            lastActionTsRef.current = now;
             channel.publish({ t: 'action', from: me, kind: e.isPlaying ? 'play' : 'pause', pos, ts: now });
             channel.publish({
               t: 'state',
@@ -341,7 +405,10 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }),
       player.addListener('statusChange', (e: { status: string; error?: unknown }) => {
+        playerStatusRef.current = e.status;
         if (e.status === 'readyToPlay') {
+          clearDriveWatchdog();
+          readyRef.current = true;
           setReady(true);
           setVideoError(false);
           const d = player.duration;
@@ -349,9 +416,31 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             durationRef.current = d;
             setDuration(d);
           }
+          const qSeek = pendingQualitySeekRef.current;
+          if (qSeek) {
+            pendingQualitySeekRef.current = null;
+            markRemoteSync();
+            positionRef.current = qSeek.pos;
+            try {
+              player.playbackRate = 1.0;
+            } catch {
+              /* ignore */
+            }
+            player.currentTime = qSeek.pos;
+            if (qSeek.playing) playExpoVideoSafe(player);
+            else if (player.playing) player.pause();
+            return;
+          }
           if (!isHost && lastHostStateRef.current) {
             const st = lastHostStateRef.current;
-            const target = st.playing ? st.pos + Math.max(0, (Date.now() - st.ts) / 1000) : st.pos;
+            const target = computeCompensatedTarget(st.playing, st.pos, st.ts);
+            markRemoteSync();
+            positionRef.current = target;
+            try {
+              player.playbackRate = 1.0;
+            } catch {
+              /* ignore */
+            }
             player.currentTime = target;
             if (st.playing) {
               playExpoVideoSafe(player);
@@ -360,9 +449,42 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             }
           }
         } else if (e.status === 'error') {
+          readyRef.current = false;
+          clearDriveWatchdog();
           const curSrc = sourceRef.current;
           const fid = curSrc?.type === 'drive' ? curSrc.driveId ?? parseDriveFileId(curSrc.src) : null;
           if (curSrc?.type === 'drive' && fid && driveModeRef.current === 'direct') {
+            const qMap = driveResolvedRef.current?.qualities ?? {};
+            const order: Array<'hd720' | 'large' | 'medium' | 'hd1080' | 'small' | 'original'> = [
+              'hd720',
+              'large',
+              'medium',
+              'hd1080',
+              'small',
+              'original',
+            ];
+            const nextFallback = order
+              .map((k) => qMap[k])
+              .find((cand) => cand && !driveTriedUrisRef.current.has(cand.url));
+            if (nextFallback) {
+              driveTriedUrisRef.current.add(nextFallback.url);
+              driveActiveUriRef.current = nextFallback.url;
+              setDriveStatus(nextFallback.label);
+              setVideoError(false);
+              setReady(false);
+              armDriveWatchdog(12000);
+              void player
+                .replaceAsync(
+                  nextFallback.headers
+                    ? { uri: nextFallback.url, headers: nextFallback.headers }
+                    : { uri: nextFallback.url }
+                )
+                .catch(() => {
+                  clearDriveWatchdog();
+                  setDriveMode('embed');
+                });
+              return;
+            }
             try {
               player.pause();
             } catch {
@@ -379,12 +501,16 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       }),
     ];
     return () => subs.forEach((s) => s.remove());
-  }, [isHost, playExpoVideoSafe, player]);
+  }, [armDriveWatchdog, clearDriveWatchdog, computeCompensatedTarget, isHost, markRemoteSync, playExpoVideoSafe, player]);
 
   // Load (or reload) the video source when the host changes it (Drive/direct URL)
   useEffect(() => {
-    if (!source || source.type === 'youtube' || source.type === 'local') return;
+    if (!source || source.type === 'youtube' || source.type === 'local') {
+      clearDriveWatchdog();
+      return;
+    }
     if (source.type === 'drive' && driveMode === 'embed') {
+      clearDriveWatchdog();
       try {
         playerRef.current?.pause();
       } catch {
@@ -393,50 +519,76 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       return;
     }
     let cancelled = false;
+    readyRef.current = false;
+    playerStatusRef.current = 'idle';
+    pendingQualitySeekRef.current = null;
+    driveResolvedRef.current = null;
+    driveActiveUriRef.current = null;
+    driveTriedUrisRef.current.clear();
+    setDriveStatus(null);
     setReady(false);
     setVideoError(false);
+
     const fid = source.type === 'drive' ? source.driveId ?? parseDriveFileId(source.src) : null;
-    const watchdog =
-      source.type === 'drive' && fid
-        ? setTimeout(() => {
-            if (!cancelled && driveModeRef.current === 'direct') {
-              try {
-                playerRef.current?.pause();
-              } catch {
-                /* ignore */
-              }
-              setDriveMode('embed');
-            }
-          }, 8000)
-        : null;
+    if (source.type === 'drive' && fid) {
+      armDriveWatchdog(14000);
+    } else {
+      clearDriveWatchdog();
+    }
 
     (async () => {
       try {
         let uriToPlay = source.src;
-        if (source.type === 'drive' && fid && !source.src.includes('access_token=')) {
-          if (Platform.OS !== 'web') {
-            const resolved = await resolvePlayableDriveUrl(fid);
-            if (!cancelled) {
-              uriToPlay = resolved.streamUrl;
-              if (!resolved.directConfirmed) {
-                if (watchdog) clearTimeout(watchdog);
-                setDriveMode('embed');
-                return;
-              }
-            }
-          } else {
-            uriToPlay = driveDirectUrl(fid);
+        let headersToPlay: Record<string, string> | undefined;
+
+        if (source.type === 'drive' && fid) {
+          let tokenToUse: string | null = null;
+          if (drive.connected || Platform.OS === 'web') {
+            const clientId = Platform.OS === 'web' ? settings.driveWebId : settings.driveNativeId;
+            tokenToUse = await ensureAccessToken(clientId);
+          }
+          if (!tokenToUse) {
+            const tokenM = source.src.match(/[?&]access_token=([^&]+)/);
+            if (tokenM) tokenToUse = decodeURIComponent(tokenM[1]);
+          }
+
+          const resolved = await resolvePlayableDriveUrl(
+            fid,
+            tokenToUse,
+            videoQuality,
+            settings.dataSaver
+          );
+          if (cancelled) return;
+          driveResolvedRef.current = resolved;
+
+          if (Platform.OS !== 'web' && !resolved.directConfirmed) {
+            clearDriveWatchdog();
+            setDriveMode('embed');
+            return;
+          }
+
+          const chosen = pickDriveStreamForQuality(resolved, videoQuality, settings.dataSaver);
+          uriToPlay = chosen?.url ?? resolved.streamUrl;
+          headersToPlay = chosen?.headers ?? resolved.headers;
+          if (chosen?.label && chosen.label !== 'Original') {
+            setDriveStatus(chosen.label);
           }
         }
+
         if (!cancelled && playerRef.current) {
+          driveActiveUriRef.current = uriToPlay;
+          driveTriedUrisRef.current.add(uriToPlay);
           if (Platform.OS === 'web' && !isHost && !tapDoneRef.current) {
             playerRef.current.muted = true;
             setAutoplayMuted(true);
           }
-          await playerRef.current.replaceAsync({ uri: uriToPlay });
+          await playerRef.current.replaceAsync(
+            headersToPlay ? { uri: uriToPlay, headers: headersToPlay } : { uri: uriToPlay }
+          );
         }
       } catch {
         if (!cancelled) {
+          clearDriveWatchdog();
           if (source.type === 'drive' && fid) {
             setDriveMode('embed');
           } else {
@@ -447,7 +599,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     })();
     return () => {
       cancelled = true;
-      if (watchdog) clearTimeout(watchdog);
+      clearDriveWatchdog();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source?.src, source?.type, source?.driveId, driveMode]);
@@ -521,8 +673,12 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     if (isLocal) {
       return localRef.current?.getCurrentTime() ?? positionRef.current;
     }
+    if (isDrive && driveModeRef.current === 'embed') {
+      const t = await driveEmbedRef.current?.getCurrentTime();
+      return typeof t === 'number' && Number.isFinite(t) ? t : positionRef.current;
+    }
     return playerRef.current?.currentTime ?? positionRef.current;
-  }, [isLocal, isYT]);
+  }, [isDrive, isLocal, isYT]);
 
   /* ---------------- channel & voice ---------------- */
   if (!channelRef.current) channelRef.current = new RoomChannel();
@@ -611,6 +767,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         const srcChanged = src.type !== sourceRef.current?.type || (!sameDrive && src.src !== sourceRef.current?.src);
         if (srcChanged) {
           setDriveMode('direct');
+          readyRef.current = false;
           sourceRef.current = src;
           setSource(src);
           setReady(false);
@@ -621,7 +778,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }
       setWaitingForHost(false);
-      const target = msgPlaying ? pos + Math.max(0, (Date.now() - ts) / 1000) : pos;
+      const target = computeCompensatedTarget(msgPlaying, pos, ts);
       const prevPlaying = playingRef.current;
       playingRef.current = msgPlaying;
       setPlaying(msgPlaying);
@@ -665,23 +822,67 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         if (msgPlaying) localRef.current?.play();
         else localRef.current?.pause();
       } else if (nextSrc?.type === 'drive' && driveModeRef.current === 'embed') {
-        /* Google Drive Embed Player handles playback inside its own frame */
+        const dRef = driveEmbedRef.current;
+        if (dRef) {
+          const tooSoonAfterSeek = !hard && Date.now() - lastSeekAtRef.current < 4500;
+          if (hard || !tooSoonAfterSeek) {
+            void dRef.getCurrentTime().then((cur) => {
+              const tol = msgPlaying ? SYNC_DRIFT : 0.75;
+              if (hard || Math.abs(cur - target) > tol) {
+                markRemoteSync();
+                dRef.seekTo(target);
+              }
+            });
+          }
+          if (msgPlaying) dRef.play();
+          else dRef.pause();
+        }
       } else {
         const p = playerRef.current;
         if (p) {
-          const tol = msgPlaying ? SYNC_DRIFT : 0.75;
-          const tooSoonAfterSeek = !hard && Date.now() - lastSeekAtRef.current < 4500;
-          const bufferingNow = (p as { status?: string }).status === 'loading';
-          if (hard || (!tooSoonAfterSeek && !bufferingNow && Math.abs(p.currentTime - target) > tol)) {
-            lastSeekAtRef.current = Date.now();
+          if (!readyRef.current || playerStatusRef.current === 'idle' || playerStatusRef.current === 'loading') {
+            return;
+          }
+          const tol = msgPlaying ? SYNC_DRIFT : 0.55;
+          const tooSoonAfterSeek = !hard && Date.now() - lastSeekAtRef.current < 4200;
+          const cur = p.currentTime;
+          const diff = target - cur;
+          if (hard || (!tooSoonAfterSeek && Math.abs(diff) > tol)) {
+            markRemoteSync();
+            positionRef.current = target;
+            try {
+              p.playbackRate = 1.0;
+            } catch {
+              /* ignore */
+            }
             p.currentTime = target;
+          } else if (!isHost && msgPlaying && !tooSoonAfterSeek) {
+            // Smooth rate catch-up within drift threshold eliminates jarring re-seeks.
+            try {
+              if (diff > 0.45 && Math.abs(p.playbackRate - 1.08) > 0.01) {
+                p.playbackRate = 1.08;
+              } else if (diff < -0.45 && Math.abs(p.playbackRate - 0.93) > 0.01) {
+                p.playbackRate = 0.93;
+              } else if (Math.abs(diff) <= 0.35 && Math.abs(p.playbackRate - 1.0) > 0.01) {
+                p.playbackRate = 1.0;
+              }
+            } catch {
+              /* ignore platforms lacking playbackRate adjustment */
+            }
+          }
+          if (!msgPlaying) {
+            try {
+              if (Math.abs(p.playbackRate - 1.0) > 0.01) p.playbackRate = 1.0;
+            } catch {
+              /* ignore */
+            }
           }
           if (msgPlaying && !p.playing) playExpoVideoSafe(p);
           if (!msgPlaying && p.playing) p.pause();
         }
       }
     },
-    [playExpoVideoSafe]
+    [computeCompensatedTarget, isHost, markRemoteSync, playExpoVideoSafe]
   );
 
   const handleMessage = useCallback(
@@ -711,6 +912,32 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           voice.broadcastStateIfJoined();
           break;
         }
+        case 'clock-ping': {
+          if (isHost && m.from !== me) {
+            channel.publish({
+              t: 'clock-pong',
+              from: me,
+              to: m.from,
+              t0: m.t0,
+              serverTs: Date.now(),
+            });
+          }
+          break;
+        }
+        case 'clock-pong': {
+          if (!isHost && m.to === me) {
+            const t1 = Date.now();
+            const rtt = t1 - m.t0;
+            if (rtt >= 0 && rtt < 2500) {
+              const estOffset = m.serverTs - (m.t0 + t1) / 2;
+              clockOffsetRef.current =
+                clockOffsetRef.current === 0
+                  ? estOffset
+                  : clockOffsetRef.current * 0.6 + estOffset * 0.4;
+            }
+          }
+          break;
+        }
         case 'state': {
           if (m.from === me) return;
           if (isHost) {
@@ -730,19 +957,24 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
           setWaitingForHost(false);
           const msgTs = m.ts ?? Date.now();
           lastActionTsRef.current = msgTs;
-          lastRemoteSyncAtRef.current = Date.now();
-          lastHostCmdAtRef.current = Date.now();
+          markRemoteSync();
           if (m.kind === 'seek') {
-            const target = playingRef.current ? m.pos + Math.max(0, (Date.now() - msgTs) / 1000) : m.pos;
+            const target = computeCompensatedTarget(playingRef.current, m.pos, msgTs);
             lastHostStateRef.current = { playing: playingRef.current, pos: m.pos, ts: msgTs };
-            lastSeekAtRef.current = Date.now();
             positionRef.current = target;
             setPosition(target);
             if (sourceRef.current?.type === 'youtube') {
               ytRef.current?.seekTo(target, true);
             } else if (sourceRef.current?.type === 'local') {
               localRef.current?.seekTo(target);
-            } else if (playerRef.current) {
+            } else if (sourceRef.current?.type === 'drive' && driveModeRef.current === 'embed') {
+              driveEmbedRef.current?.seekTo(target);
+            } else if (playerRef.current && readyRef.current) {
+              try {
+                playerRef.current.playbackRate = 1.0;
+              } catch {
+                /* ignore */
+              }
               playerRef.current.currentTime = target;
             }
             break;
@@ -782,7 +1014,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         }
       }
     },
-    [applyGuestState, hostConflict, isHost, navigation, publishState, pushBurst, rebuildParticipants, voice]
+    [applyGuestState, channel, computeCompensatedTarget, hostConflict, isHost, markRemoteSync, me, navigation, publishState, pushBurst, rebuildParticipants, voice]
   );
 
   // handlers can change identity (closures) — keep the live one in a ref
@@ -828,6 +1060,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         name: profileRef.current.name || 'You',
         color: profileRef.current.color,
       });
+      channel.publish({ t: 'clock-ping', from: me, t0: Date.now() });
       if (sourceRef.current?.type === 'local') {
         localRef.current?.requestStreamIfGuest();
       }
@@ -847,8 +1080,11 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         color: profileRef.current.color,
         isHost,
       });
-      if (!isHost && !gotStateRef.current) {
-        channel.publish({ t: 'hello', from: me, name: profileRef.current.name || 'You', color: profileRef.current.color });
+      if (!isHost) {
+        channel.publish({ t: 'clock-ping', from: me, t0: Date.now() });
+        if (!gotStateRef.current) {
+          channel.publish({ t: 'hello', from: me, name: profileRef.current.name || 'You', color: profileRef.current.color });
+        }
       }
       voice.broadcastStateIfJoined();
     }, PRESENCE_MS);
@@ -898,7 +1134,9 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     if (!isHost || !source) return;
     const pos = await getPos();
     const next = !playingRef.current;
-    lastHostCmdAtRef.current = Date.now();
+    const now = Date.now();
+    lastHostCmdAtRef.current = now;
+    lastActionTsRef.current = now;
     playingRef.current = next;
     setPlaying(next);
     haptic();
@@ -908,11 +1146,13 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     } else if (source.type === 'local') {
       if (next) localRef.current?.play();
       else localRef.current?.pause();
+    } else if (source.type === 'drive' && driveModeRef.current === 'embed') {
+      if (next) driveEmbedRef.current?.play();
+      else driveEmbedRef.current?.pause();
     } else {
       const p = playerRef.current;
       if (p) next ? p.play() : p.pause();
     }
-    const now = Date.now();
     channel.publish({ t: 'action', from: me, kind: next ? 'play' : 'pause', pos, ts: now });
     channel.publish({ t: 'state', from: me, playing: next, pos, ts: now, src: source });
   }, [channel, getPos, isHost, me, source]);
@@ -921,19 +1161,27 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     (v: number) => {
       if (!isHost || !source) return;
       const clamped = Math.max(0, Math.min(v, durationRef.current || v));
-      lastHostCmdAtRef.current = Date.now();
-      lastSeekAtRef.current = Date.now();
+      const now = Date.now();
+      lastHostCmdAtRef.current = now;
+      lastSeekAtRef.current = now;
+      lastActionTsRef.current = now;
       if (source.type === 'youtube') {
         ytRef.current?.seekTo(clamped, true);
       } else if (source.type === 'local') {
         localRef.current?.seekTo(clamped);
+      } else if (source.type === 'drive' && driveModeRef.current === 'embed') {
+        driveEmbedRef.current?.seekTo(clamped);
       } else if (playerRef.current) {
+        try {
+          playerRef.current.playbackRate = 1.0;
+        } catch {
+          /* ignore */
+        }
         playerRef.current.currentTime = clamped;
       }
       positionRef.current = clamped;
       setPosition(clamped);
       haptic();
-      const now = Date.now();
       channel.publish({ t: 'action', from: me, kind: 'seek', pos: clamped, ts: now });
       channel.publish({ t: 'state', from: me, playing: playingRef.current, pos: clamped, ts: now, src: source });
     },
@@ -952,6 +1200,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     (nextSrc: MediaSource) => {
       if (!isHost) return;
       setDriveMode('direct');
+      readyRef.current = false;
       setVideoError(false);
       setReady(false);
       playingRef.current = false;
@@ -966,6 +1215,8 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       setChangeUrl('');
       setChangeError(null);
       const now = Date.now();
+      lastHostCmdAtRef.current = now;
+      lastActionTsRef.current = now;
       const wireSrc: MediaSource =
         nextSrc.type === 'local' && nextSrc.src.startsWith('data:') ? { ...nextSrc, src: 'local' } : nextSrc;
       channel.publish({ t: 'state', from: me, playing: false, pos: 0, ts: now, src: wireSrc });
@@ -974,7 +1225,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
     [channel, isHost, me]
   );
 
-  const submitChangeVideo = useCallback(() => {
+  const submitChangeVideo = useCallback(async () => {
     const raw = changeUrl.trim();
     if (!raw) {
       setChangeError('Paste a video link first.');
@@ -993,9 +1244,19 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
         setChangeError('Could not find a valid Google Drive file link.');
         return;
       }
-      applyNewSource({ type: 'drive', src: driveDirectUrl(id), driveId: id, title: 'Google Drive Video' });
+      let token: string | null = null;
+      if (drive.connected || Platform.OS === 'web') {
+        const clientId = Platform.OS === 'web' ? settings.driveWebId : settings.driveNativeId;
+        token = await ensureAccessToken(clientId);
+      }
+      let title = 'Google Drive Video';
+      if (token) {
+        const meta = await fetchDriveFileMeta(id, token);
+        if (meta?.name) title = meta.name.replace(/\.[^/.]+$/, '');
+      }
+      applyNewSource({ type: 'drive', src: driveDirectUrl(id, token), driveId: id, title });
     }
-  }, [applyNewSource, changeTab, changeUrl]);
+  }, [applyNewSource, changeTab, changeUrl, drive.connected, settings.driveNativeId, settings.driveWebId]);
 
   const pickLocalForRoom = useCallback(async () => {
     try {
@@ -1167,10 +1428,30 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
       setQualityOpen(false);
       if (isYT) {
         ytRef.current?.setQuality?.(q === 'auto' ? 'default' : q);
+      } else if (isDrive && driveModeRef.current === 'direct' && driveResolvedRef.current && playerRef.current) {
+        const picked = pickDriveStreamForQuality(driveResolvedRef.current, q, settings.dataSaver);
+        if (picked && picked.url !== driveActiveUriRef.current) {
+          pendingQualitySeekRef.current = {
+            pos: positionRef.current,
+            playing: playingRef.current,
+          };
+          driveActiveUriRef.current = picked.url;
+          driveTriedUrisRef.current.add(picked.url);
+          readyRef.current = false;
+          setReady(false);
+          setDriveStatus(picked.label === 'Original' ? null : picked.label);
+          void playerRef.current
+            .replaceAsync(
+              picked.headers ? { uri: picked.url, headers: picked.headers } : { uri: picked.url }
+            )
+            .catch(() => {
+              pendingQualitySeekRef.current = null;
+            });
+        }
       }
       haptic();
     },
-    [isYT]
+    [isDrive, isYT, settings.dataSaver]
   );
 
   /* ---------------- render ---------------- */
@@ -1377,12 +1658,55 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
             />
           ) : isDrive && driveId && driveMode === 'embed' ? (
             <DriveEmbedPlayer
+              ref={driveEmbedRef}
               fileId={driveId}
               width={activeW}
               height={activeH}
+              isHost={isHost || viewerControls || !!source?.viewerControls}
               onReady={() => {
+                readyRef.current = true;
                 setReady(true);
                 setVideoError(false);
+                if (!isHost && lastHostStateRef.current) {
+                  const st = lastHostStateRef.current;
+                  applyGuestState(st.playing, st.pos, st.ts, null, true);
+                }
+              }}
+              onTimeUpdate={(pos, dur) => {
+                positionRef.current = pos;
+                setPosition(pos);
+                if (dur > 0) {
+                  durationRef.current = dur;
+                  setDuration(dur);
+                }
+              }}
+              onSeek={(pos) => {
+                if (!(isHost || !!sourceRef.current?.viewerControls)) return;
+                if (Date.now() - Math.max(lastRemoteSyncAtRef.current, lastHostCmdAtRef.current) < 1200) return;
+                const now = Date.now();
+                lastHostCmdAtRef.current = now;
+                lastActionTsRef.current = now;
+                lastSeekAtRef.current = now;
+                positionRef.current = pos;
+                setPosition(pos);
+                channel.publish({ t: 'action', from: me, kind: 'seek', pos, ts: now });
+                void publishState();
+              }}
+              onPlayingChange={(p) => {
+                const canControl = isHost || !!sourceRef.current?.viewerControls;
+                if (
+                  canControl &&
+                  Date.now() - Math.max(lastRemoteSyncAtRef.current, lastHostCmdAtRef.current) > 900 &&
+                  playingRef.current !== p
+                ) {
+                  playingRef.current = p;
+                  setPlaying(p);
+                  const now = Date.now();
+                  lastHostCmdAtRef.current = now;
+                  lastActionTsRef.current = now;
+                  channel.publish({ t: 'action', from: me, kind: p ? 'play' : 'pause', pos: positionRef.current, ts: now });
+                  void publishState();
+                }
               }}
               onError={() => setVideoError(true)}
             />
@@ -1451,6 +1775,28 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                     {localStatus}
                   </Text>
                 </View>
+              ) : null}
+              {isDrive && driveStatus && driveMode === 'direct' ? (
+                <View style={styles.modePill} pointerEvents="none">
+                  <Text style={styles.modePillText} numberOfLines={1}>
+                    {driveStatus}
+                  </Text>
+                </View>
+              ) : null}
+              {isDrive && driveMode === 'embed' ? (
+                <Pressable
+                  style={styles.modePill}
+                  onPress={() => {
+                    setVideoError(false);
+                    setReady(false);
+                    setDriveMode('direct');
+                  }}
+                >
+                  <Ionicons name="refresh" size={11} color={C.sky} />
+                  <Text style={styles.modePillText} numberOfLines={1}>
+                    {Platform.OS === 'web' ? 'Preview · Retry Direct' : 'Drive Embed · Direct'}
+                  </Text>
+                </Pressable>
               ) : null}
             </View>
           ) : null}
@@ -1818,7 +2164,7 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                   autoCorrect={false}
                 />
                 {changeError ? <Text style={styles.changeErr}>{changeError}</Text> : null}
-                <PressScale onPress={submitChangeVideo}>
+                <PressScale onPress={() => void submitChangeVideo()}>
                   <View style={styles.changeLocalBtn}>
                     <Ionicons name="checkmark-circle-outline" size={18} color="#1D1406" />
                     <Text style={styles.changeLocalText}>Update Stream</Text>
@@ -1874,12 +2220,15 @@ export function RoomScreen({ route, navigation }: Props): React.JSX.Element {
                     const updated = { ...sourceRef.current, viewerControls: next };
                     sourceRef.current = updated;
                     setSource(updated);
+                    const now = Date.now();
+                    lastHostCmdAtRef.current = now;
+                    lastActionTsRef.current = now;
                     channel.publish({
                       t: 'state',
                       from: me,
                       playing: playingRef.current,
                       pos: positionRef.current,
-                      ts: Date.now(),
+                      ts: now,
                       src: updated,
                     });
                   }

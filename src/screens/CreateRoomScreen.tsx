@@ -39,7 +39,7 @@ import {
   youTubeThumb,
 } from '../lib/utils';
 import { MediaSource, SourceType } from '../lib/types';
-import { ensureAccessToken } from '../lib/google';
+import { ensureAccessToken, fetchDriveFileMeta } from '../lib/google';
 
 type Props = StackScreenProps<'CreateRoom'>;
 type Tab = 'youtube' | 'drive' | 'local';
@@ -190,17 +190,22 @@ export function CreateRoomScreen({ navigation, route }: Props): React.JSX.Elemen
         source = { type: 'youtube', src: parsed.src!, title: resolvedTitle };
       } else if (tab === 'drive' && parsed?.ok && parsed.id) {
         let token: string | null = null;
-        if (drive.connected) {
+        if (drive.connected || Platform.OS === 'web') {
           const clientId =
             Platform.OS === 'web' && settings.driveWebId ? settings.driveWebId : settings.driveNativeId;
           token = await ensureAccessToken(clientId);
+        }
+        let driveTitle = resolvedTitle;
+        if (!title.trim() && token) {
+          const meta = await fetchDriveFileMeta(parsed.id, token);
+          if (meta?.name) driveTitle = meta.name.replace(/\.[^/.]+$/, '');
         }
         // Broadcast canonical Drive URL so every guest device resolves its own playable stream without IP/cookie locks.
         source = {
           type: 'drive',
           src: driveDirectUrl(parsed.id, token),
           driveId: parsed.id,
-          title: resolvedTitle,
+          title: driveTitle,
         };
       } else {
         setStarting(false);
