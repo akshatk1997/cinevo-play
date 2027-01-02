@@ -1,24 +1,24 @@
 import { Platform, TextStyle, ViewStyle } from 'react-native';
 
-/** Cinevo palette — modern midnight theater: deep obsidian stage, crisp glass rims, warm marquee amber. */
+/** Cinevo palette — modern slate carbon & electric cyan: crisp glass rims, high-contrast typography, zero glow blur. */
 export const C = {
-  bg: '#05050A',
-  bg2: '#0B0B14',
-  bg3: '#141524',
-  panel: 'rgba(17,18,29,0.86)',
-  panelStrong: 'rgba(255,255,255,0.09)',
-  border: 'rgba(255,255,255,0.10)',
-  borderStrong: 'rgba(255,255,255,0.20)',
-  text: '#FAF9F7',
-  sub: '#C6C7D9',
-  faint: '#8D8FA6',
-  amber: '#FFB437',
-  amberLight: '#FFE08A',
-  amberDeep: '#FF7A2F',
-  violet: '#A78BFA',
+  bg: '#07090F',
+  bg2: '#0D111A',
+  bg3: '#151B28',
+  panel: 'rgba(19,25,38,0.88)',
+  panelStrong: 'rgba(255,255,255,0.10)',
+  border: 'rgba(148,163,184,0.14)',
+  borderStrong: 'rgba(148,163,184,0.28)',
+  text: '#F4F7FC',
+  sub: '#B9C3D8',
+  faint: '#7E8AA4',
+  amber: '#22D3EE',
+  amberLight: '#67E8F9',
+  amberDeep: '#0EA5E9',
+  violet: '#818CF8',
   sky: '#38BDF8',
-  green: '#4ADE9C',
-  red: '#FF6B81',
+  green: '#34D399',
+  red: '#FB7185',
 };
 
 export const R = { s: 12, m: 18, l: 24, xl: 28, pill: 999 } as const;
@@ -26,9 +26,9 @@ export const R = { s: 12, m: 18, l: 24, xl: 28, pill: 999 } as const;
 /** Crisp surface gradients (zero distracting glow blur). */
 export const GRAD = {
   gold: [C.amberLight, C.amber, C.amberDeep] as const,
-  card: ['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.02)'] as const,
-  hero: ['#1F1736', '#101224', '#080911'] as const,
-  lounge: ['#14182B', '#0B0C16', '#06070D'] as const,
+  card: ['rgba(255,255,255,0.06)', 'rgba(255,255,255,0.02)'] as const,
+  hero: ['#111E35', '#0D1322', '#07090F'] as const,
+  lounge: ['#0F172A', '#0B101C', '#07090F'] as const,
 };
 
 export const shadow = (a = 0.45): ViewStyle =>

@@ -1,8 +1,6 @@
-import React, { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Image } from 'expo-image';
-import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, GRAD, R, shadow, T } from '../theme';
@@ -10,8 +8,8 @@ import { TabScreenProps } from '../lib/nav';
 import { useSettings } from '../lib/settings';
 import { Avatar, Btn, Card, FadeInSection, PressScale, PulseDot } from '../components/ui';
 import { Backdrop } from '../components/Backdrop';
-import { makeRoomCode, parseInviteUrl, SAMPLES, SampleItem, sourceLabel, whenAgo } from '../lib/utils';
-import { MediaSource, SourceType } from '../lib/types';
+import { sourceLabel, whenAgo } from '../lib/utils';
+import { SourceType } from '../lib/types';
 
 type Props = TabScreenProps<'Home'>;
 
@@ -72,63 +70,8 @@ const SOURCES: {
 ];
 
 export function HomeScreen({ navigation }: Props): React.JSX.Element {
-  const { profile, recents, settings, upsertRecent } = useSettings();
+  const { profile, recents, settings } = useSettings();
   const insets = useSafeAreaInsets();
-  const [quickCode, setQuickCode] = useState('');
-  const [quickPin, setQuickPin] = useState<string | undefined>(undefined);
-
-  const canQuickJoin = /^[A-Z0-9]{6}$/.test(quickCode);
-
-  const handleQuickJoin = (): void => {
-    if (!canQuickJoin) {
-      navigation.navigate('JoinRoom');
-      return;
-    }
-    upsertRecent({
-      code: quickCode,
-      pin: quickPin,
-      title: `Room ${quickCode}`,
-      role: 'guest',
-      sourceType: null,
-      at: Date.now(),
-    });
-    navigation.navigate('Room', { code: quickCode, pin: quickPin, role: 'guest' });
-  };
-
-  const handleQuickPaste = async (): Promise<void> => {
-    try {
-      const clip = await Clipboard.getStringAsync();
-      if (!clip) return;
-      const parsed = parseInviteUrl(clip);
-      if (parsed) {
-        setQuickCode(parsed.code);
-        setQuickPin(parsed.pin);
-      } else {
-        const clean = clip.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-        if (clean) setQuickCode(clean);
-      }
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
-
-  const startSampleParty = useCallback((sample: SampleItem): void => {
-    const code = makeRoomCode();
-    const source: MediaSource = {
-      type: 'url',
-      src: sample.video,
-      title: sample.title,
-    };
-    upsertRecent({
-      code,
-      title: sample.title,
-      role: 'host',
-      sourceType: 'url',
-      source,
-      at: Date.now(),
-    });
-    navigation.navigate('Room', { code, role: 'host', source });
-  }, [navigation, upsertRecent]);
 
   return (
     <View style={styles.root}>
@@ -218,42 +161,6 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                   />
                 </View>
               </View>
-
-              {/* Inline 1-tap quick join dock */}
-              <View style={styles.quickJoinBar}>
-                <Ionicons name="ticket-outline" size={16} color={C.amber} />
-                <TextInput
-                  value={quickCode}
-                  onChangeText={(t) => {
-                    setQuickCode(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
-                    setQuickPin(undefined);
-                  }}
-                  placeholder="Room code"
-                  placeholderTextColor={C.faint}
-                  autoCapitalize="characters"
-                  maxLength={6}
-                  style={styles.quickJoinInput}
-                  returnKeyType="go"
-                  onSubmitEditing={handleQuickJoin}
-                />
-                <PressScale onPress={() => void handleQuickPaste()}>
-                  <View style={styles.quickPasteBtn}>
-                    <Ionicons name="clipboard-outline" size={13} color={C.sub} />
-                  </View>
-                </PressScale>
-                <PressScale onPress={handleQuickJoin}>
-                  <View style={[styles.quickJoinBtn, !canQuickJoin && styles.quickJoinBtnMuted]}>
-                    <Text style={[styles.quickJoinText, !canQuickJoin && { color: C.sub }]}>
-                      {canQuickJoin ? 'Join' : 'Open'}
-                    </Text>
-                    <Ionicons
-                      name="arrow-forward"
-                      size={13}
-                      color={canQuickJoin ? '#1D1406' : C.sub}
-                    />
-                  </View>
-                </PressScale>
-              </View>
             </View>
           </View>
         </FadeInSection>
@@ -342,67 +249,8 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
           </FadeInSection>
         ) : null}
 
-        {/* Instant 1-Tap Watch Picks */}
-        <FadeInSection delay={180} style={{ marginTop: 26 }}>
-          <View style={styles.sectionRow}>
-            <View>
-              <Text style={T.h2}>Instant cinema picks</Text>
-              <Text style={T.small}>One tap launches a synced party room right away.</Text>
-            </View>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 4 }}>
-            {SAMPLES.map((s, idx) => (
-              <PressScale
-                key={s.id}
-                onPress={() => startSampleParty(s)}
-                style={{ width: 176 }}
-              >
-                <Card style={styles.sampleCard} padded={false}>
-                  <View style={styles.samplePosterWrap}>
-                    <LinearGradient
-                      colors={
-                        idx % 2 === 0
-                          ? ['#2A1B47', '#15182B']
-                          : ['#16263A', '#111322']
-                      }
-                      style={StyleSheet.absoluteFill}
-                    />
-                    <Ionicons
-                      name="film-outline"
-                      size={28}
-                      color="rgba(255,255,255,0.18)"
-                      style={{ position: 'absolute', top: 34, alignSelf: 'center' }}
-                    />
-                    <Image
-                      source={{ uri: s.poster }}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      transition={200}
-                    />
-                    <LinearGradient
-                      colors={['rgba(0,0,0,0)', 'rgba(6,6,12,0.88)']}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    <View style={styles.samplePlayBadge}>
-                      <Ionicons name="play" size={12} color="#1D1406" />
-                    </View>
-                  </View>
-                  <View style={{ padding: 12, gap: 3 }}>
-                    <Text style={[T.h3, { fontSize: 13.5 }]} numberOfLines={1}>
-                      {s.title}
-                    </Text>
-                    <Text style={T.tiny} numberOfLines={2}>
-                      {s.note}
-                    </Text>
-                  </View>
-                </Card>
-              </PressScale>
-            ))}
-          </ScrollView>
-        </FadeInSection>
-
         {/* Compact Quick Start Row */}
-        <FadeInSection delay={220} style={{ marginTop: 26 }}>
+        <FadeInSection delay={180} style={{ marginTop: 26 }}>
           <Text style={T.h2}>How a party works</Text>
           <View style={styles.stepsRow}>
             {STEPS.map((s, i) => (
@@ -501,49 +349,6 @@ const styles = StyleSheet.create({
   heroTitle: { fontSize: 30, lineHeight: 36, fontWeight: '800', color: C.text, letterSpacing: -0.5 },
   heroBody: { marginTop: 10, color: C.sub, fontSize: 14, lineHeight: 21 },
   heroActions: { flexDirection: 'row', gap: 10, marginTop: 20 },
-  quickJoinBar: {
-    marginTop: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(6,6,12,0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    borderRadius: R.pill,
-    paddingLeft: 14,
-    paddingRight: 5,
-    height: 46,
-  },
-  quickJoinInput: {
-    flex: 1,
-    minWidth: 0,
-    color: C.text,
-    fontSize: 13.5,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    paddingVertical: 6,
-  },
-  quickPasteBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  quickJoinBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: C.amber,
-    borderRadius: R.pill,
-    paddingHorizontal: 14,
-    height: 36,
-  },
-  quickJoinBtnMuted: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  quickJoinText: { color: '#1D1406', fontSize: 12.5, fontWeight: '800' },
   sourcesRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
   sourceCard: { padding: 14, gap: 6, alignItems: 'flex-start' },
   sourceTop: {
@@ -578,23 +383,6 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   codeText: { color: C.amber, fontWeight: '800', fontSize: 12, letterSpacing: 2.5 },
-  sampleCard: { overflow: 'hidden' },
-  samplePosterWrap: {
-    height: 100,
-    backgroundColor: C.bg3,
-    position: 'relative',
-  },
-  samplePlayBadge: {
-    position: 'absolute',
-    right: 10,
-    bottom: 10,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: C.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   stepsRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   stepCompactCard: { flex: 1, padding: 13, gap: 6 },
   stepNumWrap: {
