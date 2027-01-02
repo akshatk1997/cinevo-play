@@ -99,7 +99,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                   <Text style={styles.wordmark}>Cinevo</Text>
                   <View style={styles.versionBadge}>
-                    <Text style={styles.versionBadgeText}>v1.2.11</Text>
+                    <Text style={styles.versionBadgeText}>v1.2.12</Text>
                   </View>
                 </View>
                 <Text style={styles.tagline}>watch party lounge</Text>
@@ -272,7 +272,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
           <View style={styles.footer}>
             <Ionicons name="sparkles-outline" size={13} color={C.faint} />
             <Text style={styles.footerText}>
-              Cinevo v1.2.11 — Synchronized watch parties, live WebRTC PiP video & voice, YouTube, Drive & Local Play.
+              Cinevo v1.2.12 — Synchronized watch parties, live WebRTC PiP video & voice, YouTube, Drive & Local Play.
             </Text>
           </View>
         </FadeInSection>
